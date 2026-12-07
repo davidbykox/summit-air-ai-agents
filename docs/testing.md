@@ -1,0 +1,45 @@
+# Testing
+
+Two kinds of checks. Automated tests prove the rules hold, and run on every code change without
+calling any outside system. Scripted conversations send real messages to the real AI and check
+what happened in the pipeline and in Jobber.
+
+Both demos passed and are complete.
+
+## For developers
+
+### Unit tests
+
+680 tests, no network: Jobber and GHL are replaced with `httpx.MockTransport` and fakes, and the
+tests set the clock themselves.
+
+```bash
+uv sync --locked
+make test
+```
+
+They cover slot arithmetic across clock changes, signing, retries after a lost reply, races
+between two bookings, skip rules, the send cap and log redaction. CI runs the same command
+([ci.yml](../.github/workflows/ci.yml)).
+
+### Live scenarios
+
+Scripted conversations are in [`scenarios.yaml`](../tests/scenarios.yaml) (leads) and
+[`scenarios_reactivation.yaml`](../tests/scenarios_reactivation.yaml) (replies). The runner
+([run_scenarios.py](../scripts/run_scenarios.py)) judges pipeline stage, tags, bookings and, for
+replies, any dollar figure the AI states. Each message that reaches an agent is billed, so they
+run on request only:
+
+```bash
+uv run --env-file .env python -m scripts.run_scenarios s01 s07
+```
+
+**Demo 2, Nov 30, 2026: 7 reply scenarios run, 7 passed** (r01 taken time, r03 too expensive, r05
+quote approved mid-chat, r06 went elsewhere, r07 not now and staff takeover, r09 gas, r10 upset).
+[Read the transcripts](conversations.md).
+
+**Demo 1, Nov 29, 2026:** scripted leads including gas and CO (s01, s02, s04), no heat (s07) and a
+replacement estimate (s13) passed. Form, chat and email leads each got a reply within 60 seconds.
+Website chat ran through the GHL workflows then; it moved to GHL's Conversation AI on Dec 4, 2026.
+
+`make live` runs the booking tools against a real Jobber test account.

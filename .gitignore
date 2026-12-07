@@ -1,0 +1,8 @@
+.env
+settings.local.yaml
+*.db
+.venv/
+__pycache__/
+.pytest_cache/
+tokens.json
+.superpowers/

@@ -1,0 +1,348 @@
+"""SQLite: Jobber tokens, bookings, the audit log and Demo 2's campaign.
+
+Audit text is redacted here, so no caller can forget to do it."""
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import asdict, astuple, dataclass, fields
+from datetime import date
+from pathlib import Path
+
+from booking_core.redact import known_streets, redact_args, redact_value, scrub
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  provider TEXT PRIMARY KEY, access_token TEXT, refresh_token TEXT, expires_at INTEGER);
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id INTEGER PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL,
+  lead_id TEXT, ghl_contact_id TEXT, jobber_client_id TEXT,
+  kind TEXT CHECK (kind IN ('job','assessment')),
+  jobber_parent_id TEXT, jobber_item_id TEXT,
+  visit_type TEXT, staff_id TEXT, start_at TEXT, end_at TEXT,
+  demo INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+
+-- A create sent to Jobber and not yet confirmed.
+CREATE TABLE IF NOT EXISTS pending_bookings (
+  lead_id TEXT, kind TEXT, property_id TEXT, start_at TEXT, visit_type TEXT,
+  idempotency_key TEXT, PRIMARY KEY (lead_id, kind));
+
+-- Jobber made something other than asked: no more creates until someone has looked.
+CREATE TABLE IF NOT EXISTS flagged_bookings (
+  lead_id TEXT, kind TEXT, reason TEXT, PRIMARY KEY (lead_id, kind));
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP,
+  tool TEXT, lead_id TEXT, args_redacted TEXT, ok INTEGER,
+  error TEXT, decision TEXT, ms INTEGER);
+
+-- Demo 2: who was queued. quote_id is '' for a past customer, as NULLs never collide.
+CREATE TABLE IF NOT EXISTS campaign_contacts (
+  id INTEGER PRIMARY KEY, ghl_contact_id TEXT NOT NULL, jobber_client_id TEXT NOT NULL,
+  quote_id TEXT NOT NULL DEFAULT '', list TEXT NOT NULL, value REAL NOT NULL,
+  queued_at TEXT NOT NULL, released_at TEXT, outcome TEXT, lost_reason TEXT,
+  UNIQUE (jobber_client_id, quote_id));
+
+CREATE TABLE IF NOT EXISTS skip_log (
+  id INTEGER PRIMARY KEY, jobber_client_id TEXT NOT NULL, rule TEXT NOT NULL, at TEXT NOT NULL);
+"""
+# Columns added since Demo 1's database was made. Append only: never edit a line.
+ADDED_COLUMNS = (
+    ("bookings", "source", "TEXT NOT NULL DEFAULT 'lead'"),  # or "reactivation"
+    ("bookings", "quote_id", "TEXT NOT NULL DEFAULT ''"),  # of a reconfirm visit
+    ("pending_bookings", "quote_id", "TEXT NOT NULL DEFAULT ''"),
+)
+PROVIDER = "jobber"
+
+
+@dataclass(frozen=True)
+class Tokens:
+    access_token: str
+    refresh_token: str
+    expires_at: int  # Unix seconds
+
+
+@dataclass(frozen=True)
+class Booking:
+    idempotency_key: str
+    lead_id: str
+    jobber_client_id: str
+    kind: str  # "job" or "assessment"
+    jobber_parent_id: str
+    jobber_item_id: str
+    visit_type: str
+    staff_id: str
+    start_at: str
+    end_at: str
+    source: str = "lead"
+    quote_id: str = ""
+
+
+@dataclass(frozen=True)
+class Attempt:
+    lead_id: str
+    kind: str
+    property_id: str
+    start_at: str
+    visit_type: str
+    idempotency_key: str
+    quote_id: str = ""
+
+
+@dataclass(frozen=True)
+class CampaignContact:
+    ghl_contact_id: str
+    jobber_client_id: str
+    quote_id: str  # "" for a past customer
+    list: str
+    value: float
+    queued_at: str
+    released_at: str | None = None
+    outcome: str | None = None
+    lost_reason: str | None = None
+
+
+CAMPAIGN_COLUMNS = ", ".join(field.name for field in fields(CampaignContact))
+BOOKING_COLUMNS = ", ".join(field.name for field in fields(Booking))
+
+
+class Store:
+    def __init__(self, path: Path | str) -> None:
+        # Only the server's one event loop uses it; tests start that on another thread.
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.add_columns()
+
+    def add_columns(self) -> None:
+        with self.db:
+            for table, column, declared in ADDED_COLUMNS:
+                found = self.db.execute(f"PRAGMA table_info({table})")
+                if column not in {row["name"] for row in found}:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declared}")
+
+    def tokens(self) -> Tokens | None:
+        row = self.db.execute(
+            "SELECT access_token, refresh_token, expires_at FROM oauth_tokens WHERE provider = ?",
+            (PROVIDER,),
+        ).fetchone()
+        return Tokens(*row) if row else None
+
+    def save_tokens(self, tokens: Tokens) -> None:
+        with self.db:  # commits before returning
+            self.db.execute(
+                "INSERT OR REPLACE INTO oauth_tokens VALUES (?, ?, ?, ?)",
+                (PROVIDER, tokens.access_token, tokens.refresh_token, tokens.expires_at),
+            )
+
+    def delete_tokens(self) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM oauth_tokens WHERE provider = ?", (PROVIDER,))
+
+    def save_booking(self, booking: Booking) -> None:
+        values = asdict(booking) | {"ghl_contact_id": booking.lead_id}  # the lead id is both
+        marks = ", ".join(f":{column}" for column in values)
+        with self.db:
+            self.db.execute(
+                f"INSERT INTO bookings ({', '.join(values)}) VALUES ({marks})", values
+            )
+
+    def booking_by_key(self, idempotency_key: str) -> Booking | None:
+        return self.find_booking("idempotency_key", idempotency_key)
+
+    def booking_by_item(self, jobber_item_id: str) -> Booking | None:
+        return self.find_booking("jobber_item_id", jobber_item_id)
+
+    def booking_by_quote(self, quote_id: str) -> Booking | None:
+        return self.find_booking("quote_id", quote_id) if quote_id else None
+
+    def find_booking(self, column: str, value: str) -> Booking | None:
+        row = self.db.execute(
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE {column} = ?", (value,)
+        ).fetchone()
+        return Booking(*row) if row else None
+
+    def demo_bookings(self) -> list[Booking]:
+        rows = self.db.execute(f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 ORDER BY id")
+        return [Booking(*row) for row in rows]
+
+    def clear_demo(self) -> None:
+        """Empties what a demo run wrote. The Jobber tokens stay."""
+        with self.db:
+            self.db.execute("DELETE FROM bookings WHERE demo = 1")
+            # Demo 2's campaign too: reset deletes its GHL contacts and `make lists` re-queues.
+            tables = ("pending_bookings", "flagged_bookings", "audit_log", "campaign_contacts")
+            for table in (*tables, "skip_log"):
+                self.db.execute(f"DELETE FROM {table}")
+
+    def save_attempt(self, attempt: Attempt) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO pending_bookings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                astuple(attempt),
+            )
+
+    def attempt(self, lead_id: str, kind: str) -> Attempt | None:
+        row = self.db.execute(
+            "SELECT * FROM pending_bookings WHERE lead_id = ? AND kind = ?", (lead_id, kind)
+        ).fetchone()
+        return Attempt(*row) if row else None
+
+    def clear_attempt(self, lead_id: str, kind: str) -> None:
+        with self.db:
+            self.db.execute(
+                "DELETE FROM pending_bookings WHERE lead_id = ? AND kind = ?", (lead_id, kind)
+            )
+
+    def flag(self, lead_id: str, kind: str, reason: str) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO flagged_bookings VALUES (?, ?, ?)", (lead_id, kind, reason)
+            )
+
+    def flag_reason(self, lead_id: str, kind: str) -> str | None:
+        row = self.db.execute(
+            "SELECT reason FROM flagged_bookings WHERE lead_id = ? AND kind = ?", (lead_id, kind)
+        ).fetchone()
+        return row["reason"] if row else None
+
+    def save_campaign(self, contact: CampaignContact) -> None:
+        """A later round for the same client and quote replaces the earlier one."""
+        values = asdict(contact)
+        marks = ", ".join(f":{column}" for column in values)
+        with self.db:
+            self.db.execute(
+                f"INSERT OR REPLACE INTO campaign_contacts ({', '.join(values)}) VALUES ({marks})",
+                values,
+            )
+
+    def campaign(
+        self, jobber_client_id: str, ghl_contact_id: str | None = None
+    ) -> list[CampaignContact]:
+        """Rounds for this client, or for this contact under another client with its email."""
+        rows = self.db.execute(
+            f"SELECT {CAMPAIGN_COLUMNS} FROM campaign_contacts"
+            " WHERE jobber_client_id = ? OR ghl_contact_id = ? ORDER BY id",
+            (jobber_client_id, ghl_contact_id),
+        )
+        return [CampaignContact(*row) for row in rows]
+
+    def unwon(self) -> list[CampaignContact]:
+        rows = self.db.execute(
+            f"SELECT {CAMPAIGN_COLUMNS} FROM campaign_contacts"
+            " WHERE outcome IS NOT 'won' ORDER BY id"
+        )
+        return [CampaignContact(*row) for row in rows]
+
+    def mark_won(self, row: CampaignContact) -> None:
+        with self.db:
+            self.db.execute(
+                "UPDATE campaign_contacts SET outcome = 'won', lost_reason = NULL"
+                " WHERE jobber_client_id = ? AND quote_id = ?",
+                (row.jobber_client_id, row.quote_id),
+            )
+
+    def lead_clients(self, ghl_contact_id: str) -> set[str]:
+        """The Jobber clients this contact was queued for."""
+        rows = self.db.execute(
+            "SELECT jobber_client_id FROM campaign_contacts WHERE ghl_contact_id = ?",
+            (ghl_contact_id,),
+        )
+        return {row[0] for row in rows}
+
+    def lead_quotes(self, ghl_contact_id: str) -> set[str]:
+        """The quotes this contact was queued for; a past customer has none."""
+        rows = self.db.execute(
+            "SELECT quote_id FROM campaign_contacts"
+            " WHERE ghl_contact_id = ? AND quote_id != ''",
+            (ghl_contact_id,),
+        )
+        return {row[0] for row in rows}
+
+    def close_lost(
+        self, ghl_contact_id: str, jobber_client_id: str, quote_id: str, reason: str
+    ) -> None:
+        """One quote's rounds, or with no quote all of the client's. A recorded outcome
+        stays."""
+        with self.db:
+            self.db.execute(
+                "UPDATE campaign_contacts SET outcome = 'lost', lost_reason = ?"
+                " WHERE ghl_contact_id = ? AND jobber_client_id = ? AND ? IN ('', quote_id)"
+                " AND outcome IS NULL",
+                (reason, ghl_contact_id, jobber_client_id, quote_id),
+            )
+
+    def waiting(self) -> list[CampaignContact]:
+        """Queued, not yet started and not decided: the most valuable first."""
+        rows = self.db.execute(
+            f"SELECT {CAMPAIGN_COLUMNS} FROM campaign_contacts"
+            " WHERE released_at IS NULL AND outcome IS NULL ORDER BY value DESC, id"
+        )
+        return [CampaignContact(*row) for row in rows]
+
+    def released_on(self, day: date) -> int:
+        """How many contacts were started that day, in the company's time."""
+        row = self.db.execute(
+            "SELECT COUNT(DISTINCT ghl_contact_id) FROM campaign_contacts"
+            " WHERE substr(released_at, 1, 10) = ?",
+            (day.isoformat(),),
+        ).fetchone()
+        return row[0]
+
+    def claim(self, row: CampaignContact, at: str, cap: int) -> bool:
+        """Marks the row started, unless that day already has `cap` contacts. One
+        statement, so two runs cannot both take the last place."""
+        with self.db:
+            changed = self.db.execute(
+                "UPDATE campaign_contacts SET released_at = :at"
+                " WHERE jobber_client_id = :client AND quote_id = :quote"
+                " AND released_at IS NULL AND (SELECT COUNT(DISTINCT ghl_contact_id)"
+                " FROM campaign_contacts WHERE substr(released_at, 1, 10) = substr(:at, 1, 10))"
+                " < :cap",
+                {"at": at, "client": row.jobber_client_id, "quote": row.quote_id, "cap": cap},
+            )
+        return changed.rowcount == 1
+
+    def log_skip(self, jobber_client_id: str, rule: str, at: str) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT INTO skip_log (jobber_client_id, rule, at) VALUES (?, ?, ?)",
+                (jobber_client_id, rule, at),
+            )
+
+    def skips(self) -> list[tuple[str, str]]:
+        rows = self.db.execute("SELECT jobber_client_id, rule FROM skip_log ORDER BY id")
+        return [(row[0], row[1]) for row in rows]
+
+    def audit(
+        self,
+        tool: str,
+        lead_id: str,
+        args: Mapping[str, object],
+        *,
+        ok: bool,
+        error: str | None = None,
+        decision: str = "",
+        ms: int | None = None,
+    ) -> None:
+        streets = known_streets(args)
+        row = (
+            tool,
+            redact_value("lead_id", lead_id, streets),
+            json.dumps(redact_args(args)),
+            ok,
+            error and scrub(error, streets),
+            scrub(decision, streets),
+            ms,
+        )
+        with self.db:
+            self.db.execute(
+                "INSERT INTO audit_log (tool, lead_id, args_redacted, ok, error, decision, ms)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                row,
+            )
+
+    def audit_rows(self, limit: int = 100) -> list[dict[str, object]]:
+        rows = self.db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(row) for row in rows]

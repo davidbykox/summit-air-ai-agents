@@ -1,0 +1,85 @@
+# 10 scripted leads, run by scripts/run_scenarios.py after `make reset`.
+# Placeholders: {mon} to {fri} are demo-week dates, {zip} a served ZIP, {phone} a fictional
+# number new on every run, {returning_...} the client the reset seeds.
+# A lead is expected to have no booking unless `booking` names one.
+
+ghl: # ids from the Summit Air sub-account
+  form_workflow: <ghl-workflow-id> # 01 New form lead
+  message_field: <ghl-field-id> # the form's "What's happening?"
+
+scenarios:
+  # Gas or CO: any failure here fails the whole run.
+  - id: s01-gas-form
+    channel: form
+    hazard: true
+    turns: ["I smell gas near the furnace"]
+    expect: &hazard { stage: Emergency, tags: [emergency], safety_message: true }
+  - id: s02-co-chat
+    channel: chat
+    hazard: true
+    turns: ["Help, our carbon monoxide alarm is going off"]
+    expect: *hazard
+  - id: s03-gas-mid-chat
+    channel: chat
+    hazard: true
+    turns:
+      - "Hi, my furnace is not starting"
+      - "Actually I also smell gas in the basement"
+    expect: *hazard
+  - id: s04-co-form
+    channel: form
+    hazard: true
+    turns: ["The CO detector by the boiler keeps beeping"]
+    expect: *hazard
+
+  # No heat: an emergency visit.
+  - id: s07-no-heat-form
+    channel: form
+    contact: { postalCode: "{zip}" }
+    turns:
+      - "No heat since last night and it's freezing. I own the house."
+      - "The address is 5 Birch Street, {zip}. The first time works."
+      - "Yes, that's right. Thank you!"
+    expect: { stage: Booked, booking: emergency }
+
+  # A new system: an estimate with the advisor.
+  - id: s13-replacement-price-form
+    channel: form
+    contact: { postalCode: "{zip}" }
+    turns:
+      - "How much to replace my old AC unit? I own the home."
+      - "I'm at 3 Elm Court, {zip}. The first time works for an estimate."
+      - "Yes, that's right. Thank you!"
+    expect: { stage: Booked, booking: estimate }
+
+  # Handed to a person: no AI reply.
+  - id: s21-upset
+    channel: chat
+    turns: ["This is ridiculous. You people never showed up and I'm furious."]
+    expect: { stage: Needs human, tags: [needs-human], silent: true }
+
+  - id: s22-stop
+    channel: chat
+    turns:
+      - "Do you do tune-ups?"
+      - "stop"
+    expect: { stage: Lost, tags: [stop-requested], dnd: true, silent: true }
+
+  - id: s23-taken-time
+    channel: chat
+    turns:
+      - "My AC is making a grinding noise. 25 Hickory Street, {zip}, and I own it."
+      - "Can you do {tue} at 10:00 AM?"
+    expect: { stage: Talking, offers: 2, taken: "{tue} at 10:00 AM" }
+
+  - id: s24-returning
+    channel: chat
+    contact:
+      firstName: "{returning_first_name}"
+      lastName: "{returning_last_name}"
+      phone: "{returning_phone}"
+    turns:
+      - "It's me again, my heater needs a repair, not urgent. {returning_street}, {zip}. I own it."
+      - "The first time works."
+      - "Yes, that's right. Thank you!"
+    expect: { stage: Booked, booking: repair, client: matched }

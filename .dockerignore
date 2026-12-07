@@ -1,0 +1,10 @@
+# Allowlist, so .env, tokens.json and the database can never reach the image.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!server.py
+!settings.yaml
+!booking_core/*.py
+!scripts/*.py
+!reactivation/*.py

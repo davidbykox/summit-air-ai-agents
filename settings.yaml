@@ -1,0 +1,81 @@
+# Every business fact lives here. booking_core/settings.py checks it at load.
+# Quote all times ("08:00") and ZIPs ("10001").
+company: Summit Air HVAC
+timezone: America/New_York
+service_zips: # placeholder ZIPs
+  ["10001", "10002", "10003", "10004", "10005", "10006", "10007", "10009", "10010", "10011"]
+
+hours: # local time; missing day = closed
+  mon: ["08:00", "18:00"]
+  tue: ["08:00", "18:00"]
+  wed: ["08:00", "18:00"]
+  thu: ["08:00", "18:00"]
+  fri: ["08:00", "18:00"]
+  sat: ["09:00", "13:00"]
+
+slot_grid_minutes: 30 # placeholder
+search_days: 7 # placeholder
+min_lead_minutes: 60 # placeholder: earliest bookable start is this far from now
+
+visit_types: # placeholder lengths
+  repair: { minutes: 90, staff: techs, jobber: job }
+  tune_up: { minutes: 60, staff: techs, jobber: job }
+  emergency: { minutes: 120, staff: techs, jobber: job }
+  estimate: { minutes: 120, staff: advisor, jobber: assessment }
+  reconfirm: { minutes: 60, staff: advisor, jobber: assessment } # an old quote, in person
+
+staff: # Jobber user ids
+  techs: # Tech A, Tech B
+    ["<jobber-user-id-1>", "<jobber-user-id-2>"]
+  advisor: ["<jobber-user-id-3>"] # Comfort Advisor
+
+emergency_slots: # placeholder; routine visits leave one tech free in each block
+  mon: [["08:00", "10:00"], ["14:00", "16:00"]]
+  tue: [["08:00", "10:00"], ["14:00", "16:00"]]
+  wed: [["08:00", "10:00"], ["14:00", "16:00"]]
+  thu: [["08:00", "10:00"], ["14:00", "16:00"]]
+  fri: [["08:00", "10:00"], ["14:00", "16:00"]]
+  sat: [["09:00", "11:00"], ["11:00", "13:00"]]
+
+diagnostic_fee: 89
+fee_waived_if_repair: true
+quiet_hours: ["20:00", "08:00"]
+
+hazard_terms:
+  - gas smell
+  - smell gas
+  - smells like gas
+  - gas leak
+  - smell of gas
+  - smelling gas
+  - leaking gas
+  - gas is leaking
+  - smelled gas
+  - smell natural gas
+  - smell of natural gas
+  - carbon monoxide
+  - co alarm
+  - co detector
+  - rotten egg
+  - gas odor
+  - gas odour
+  - odor of gas
+  - something like gas
+  - co sensor
+safety_message: >
+  This could be dangerous. Please leave the house now and call your gas
+  company or 911 from outside. We're alerting our on-call technician.
+
+slot_token_ttl_minutes: 15
+
+reactivation: # Demo 2
+  stale_quote_days: [30, 180]
+  past_client_months: [10, 24]
+  recontact_cooldown_days: 90
+  daily_cap: 5
+  credit_window_days: 90
+  release_after: "09:00"
+  touch_days: [0, 4, 10]
+  tune_up_price: 129 # placeholder
+  financing_text: "0% financing on approved credit" # placeholder
+  lost_reasons: [price, timing, competitor, already_done, other]

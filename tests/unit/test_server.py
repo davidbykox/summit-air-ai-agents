@@ -1,0 +1,352 @@
+import asyncio
+import base64
+import json
+import threading
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pytest
+from starlette.testclient import TestClient
+
+from booking_core.results import Outcome, audited, ok
+from booking_core.store import CampaignContact, Store, Tokens
+from reactivation.ghl import FIELDS
+from scripts.demo_state import DemoState, save_demo_state
+from server import Config, create_app, load_config
+
+HOST = "demo.fly.test"
+SECRET = "s" * 40
+BEARER = {"Authorization": f"Bearer {SECRET}"}
+MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
+ENV = {
+    "PUBLIC_HOST": HOST,
+    "MCP_CLIENT_ID": "ghl",
+    "MCP_CLIENT_SECRET": SECRET,
+    "SLOT_SIGNING_KEY": "ab" * 32,
+    "JOBBER_CLIENT_ID": "client-id",
+    "JOBBER_CLIENT_SECRET": "client-secret",
+    "JOBBER_API_VERSION": "2026-09-25",
+}
+
+
+def basic(user: str, password: str) -> dict[str, str]:
+    token = base64.b64encode(f"{user}:{password}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def empty_calendar(request: httpx.Request) -> httpx.Response:
+    page = {"endCursor": None, "hasNextPage": False}
+    return httpx.Response(200, json={"data": {"scheduledItems": {"nodes": [], "pageInfo": page}}})
+
+
+@pytest.fixture
+def sent() -> list[httpx.Request]:
+    """Every request the server made to Jobber."""
+    return []
+
+
+@pytest.fixture
+def client(tmp_path: Path, sent: list[httpx.Request]) -> Iterator[TestClient]:
+    config = load_config(ENV | {"DB_PATH": str(tmp_path / "app.db")})
+    Store(config.db_path).save_tokens(Tokens("access", "refresh", 4_000_000_000))
+
+    def jobber(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return empty_calendar(request)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(jobber))
+    with TestClient(create_app(config, http), base_url=f"https://{HOST}") as test_client:
+        yield test_client
+
+
+def rpc(client: TestClient, method: str, params: dict) -> dict:
+    request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    response = client.post("/mcp", json=request, headers=MCP_HEADERS | BEARER)
+    assert response.status_code == 200, response.text
+    data = next(line for line in response.text.splitlines() if line.startswith("data: {"))
+    return json.loads(data.removeprefix("data: "))["result"]
+
+
+def call(client: TestClient, tool: str, **arguments: object) -> dict:
+    result = rpc(client, "tools/call", {"name": tool, "arguments": arguments})
+    assert not result.get("isError"), result
+    return json.loads(result["content"][0]["text"])
+
+
+def test_healthz_is_open(client: TestClient) -> None:
+    response = client.get("/healthz")
+
+    assert (response.status_code, response.text) == (200, "ok")
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer wrong"},
+        {"Authorization": f"Bearer {SECRET}x"},
+        {"Authorization": SECRET},
+        basic("ghl", SECRET),  # Basic is for /log only
+        {"Authorization": "Bearer é".encode("latin-1")},
+    ],
+)
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/", "/anything-else"])
+def test_without_the_token_everything_is_401(
+    client: TestClient, sent: list[httpx.Request], path: str, headers: dict
+) -> None:
+    response = client.post(path, json={}, headers=MCP_HEADERS | headers)
+
+    assert response.status_code == 401
+    assert not sent
+
+
+def test_exactly_the_nine_tools_are_listed(client: TestClient) -> None:
+    tools = rpc(client, "tools/list", {})["tools"]
+
+    assert sorted(tool["name"] for tool in tools) == [
+        "book_estimate",
+        "book_reconfirm_visit",
+        "book_visit",
+        "check_service_area",
+        "close_lost",
+        "find_open_times",
+        "find_or_create_client",
+        "get_quote",
+        "my_visits",
+    ]
+    assert all(tool["description"] for tool in tools)
+
+
+@pytest.mark.parametrize(
+    ("zip_text", "reply"),
+    [
+        ("10001-1234", {"ok": True, "in_area": True}),
+        ("90210", {"ok": True, "in_area": False}),
+        ("{{contact.zip}}", {"ok": False, "error": "BAD_INPUT"}),  # not "out of area"
+    ],
+)
+def test_check_service_area(client: TestClient, zip_text: str, reply: dict) -> None:
+    assert call(client, "check_service_area", lead_id="lead-1", zip=zip_text) == reply
+
+
+def test_times_are_offered_from_jobbers_calendar(
+    client: TestClient, sent: list[httpx.Request]
+) -> None:
+    reply = call(
+        client, "find_open_times", lead_id="lead-1", visit_type="repair", zip="10001"
+    )
+
+    assert reply["ok"] and len(reply["slots"]) == 2
+    assert sent
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "check_service_area",
+        "find_or_create_client",
+        "find_open_times",
+        "book_visit",
+        "book_estimate",
+        "get_quote",
+        "book_reconfirm_visit",
+        "close_lost",
+        "my_visits",
+    ],
+)
+def test_an_empty_call_is_refused_before_jobber(
+    client: TestClient, sent: list[httpx.Request], tool: str
+) -> None:
+    # GHL calls a tool with no arguments when the connector is added.
+    result = rpc(client, "tools/call", {"name": tool, "arguments": {}})
+
+    assert result["isError"]
+    assert json.loads(result["content"][0]["text"])["error"] == "BAD_INPUT"
+    assert not sent
+    assert f"<td>{tool}</td>" in client.get("/log", headers=basic("ghl", SECRET)).text
+
+
+def test_rejected_arguments_are_named_but_never_echoed(client: TestClient) -> None:
+    arguments = {"lead_id": "lead-1", "street": "42 Elmwood", "zip": 10001}
+
+    result = rpc(client, "tools/call", {"name": "find_or_create_client", "arguments": arguments})
+
+    reply = json.loads(result["content"][0]["text"])
+    assert reply["fields"] == ["first_name", "last_name", "phone", "zip"]
+    assert "Elmwood" not in result["content"][0]["text"]
+    assert "lead-1" in client.get("/log", headers=basic("ghl", SECRET)).text
+
+
+def test_a_gas_message_never_reaches_jobber(
+    client: TestClient, sent: list[httpx.Request]
+) -> None:
+    reply = call(
+        client,
+        "book_visit",
+        lead_id="lead-1",
+        client_id="c",
+        property_id="p",
+        slot_id="x",
+        issue_summary="I smell gas by the furnace",
+    )
+
+    assert reply["error"] == "SAFETY_BLOCK"
+    assert not sent
+
+
+def test_the_log_page_shows_escaped_redacted_rows(client: TestClient) -> None:
+    call(client, "check_service_area", zip="<script>x</script> 212-555-0188", lead_id="lead-1")
+
+    response = client.get("/log", headers=basic("ghl", SECRET))
+
+    assert response.status_code == 200
+    assert "check_service_area" in response.text and "lead-1" in response.text
+    assert "&lt;script&gt;" in response.text and "<script>" not in response.text
+    assert "555-0188" not in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("headers", [{}, BEARER, basic("ghl", "wrong"), basic("x", SECRET)])
+def test_the_log_page_asks_a_browser_to_log_in(client: TestClient, headers: dict) -> None:
+    response = client.get("/log", headers=headers)
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"].startswith("Basic ")
+
+
+def test_unknown_host_is_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/mcp", json={}, headers=MCP_HEADERS | BEARER | {"Host": "evil.test"}
+    )
+
+    assert response.status_code == 421
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("MCP_CLIENT_ID", ""),
+        ("MCP_CLIENT_ID", "a:b"),  # Basic splits at the first colon
+        ("MCP_CLIENT_SECRET", ""),
+        ("MCP_CLIENT_SECRET", "short-secret"),
+        ("MCP_CLIENT_SECRET", "é" * 40),
+        ("SLOT_SIGNING_KEY", ""),
+        ("SLOT_SIGNING_KEY", "ab" * 31),
+        ("SLOT_SIGNING_KEY", "not-hex" * 10),
+        ("JOBBER_CLIENT_ID", ""),
+        ("JOBBER_API_VERSION", ""),
+    ],
+)
+def test_the_server_will_not_start_with_a_missing_or_weak_secret(name: str, value: str) -> None:
+    with pytest.raises(ValueError, match=name) as raised:
+        load_config(ENV | {name: value})
+
+    assert not value or value not in str(raised.value)
+
+
+def test_the_hourly_release_is_off_unless_asked_for() -> None:
+    assert load_config(ENV).release_ghl is None
+    assert load_config(ENV | {"RELEASE_HOURLY": "0"}).release_ghl is None
+
+    asked = ENV | {"RELEASE_HOURLY": "1", "GHL_API_TOKEN": "ghl-token", "GHL_LOCATION_ID": "loc"}
+
+    config = load_config(asked)
+    assert config.release_ghl == ("ghl-token", "loc")
+    assert "ghl-token" not in repr(config)
+    for name in ("GHL_API_TOKEN", "GHL_LOCATION_ID"):
+        with pytest.raises(ValueError, match=name):
+            load_config(asked | {name: ""})
+
+
+def test_config_hides_its_secrets_when_printed() -> None:
+    config: Config = load_config(ENV)
+
+    assert SECRET not in repr(config) and "client-secret" not in repr(config)
+
+
+def test_a_shutdown_waits_for_the_hourly_runs_token_refresh(tmp_path: Path) -> None:
+    asked = {"RELEASE_HOURLY": "1", "GHL_API_TOKEN": "ghl-token", "GHL_LOCATION_ID": "loc"}
+    config = load_config(ENV | asked | {"DB_PATH": str(tmp_path / "app.db")})
+    store = Store(config.db_path)
+    store.save_tokens(Tokens("old-access", "old-refresh", 0))
+    store.save_campaign(
+        CampaignContact("c", "client", "q", "stale_quote", 1.0, "2026-11-29T09:00:00-05:00")
+    )
+    refreshing = threading.Event()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/opportunities/pipelines":
+            stages = [{"id": name, "name": name} for name in ("Queued", "Won")]
+            return httpx.Response(
+                200, json={"pipelines": [{"id": "p", "name": "Reactivation", "stages": stages}]}
+            )
+        if path == "/locations/loc/customFields":
+            fields = [{"id": key, "fieldKey": f"contact.{key}"} for key in FIELDS]
+            return httpx.Response(200, json={"customFields": fields})
+        if path == "/api/oauth/token":
+            refreshing.set()
+            await asyncio.sleep(0.3)  # Jobber has rotated; the reply is on its way
+            body = {"access_token": "new-access", "refresh_token": "new-refresh"}
+            return httpx.Response(200, json=body)
+        return httpx.Response(500, json={})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    with TestClient(create_app(config, http)):
+        assert refreshing.wait(5)
+
+    assert Store(config.db_path).tokens().refresh_token == "new-refresh"
+
+
+def test_a_caller_hanging_up_does_not_stop_the_work_or_its_audit_row(tmp_path: Path) -> None:
+    store = Store(tmp_path / "app.db")
+
+    async def run() -> None:
+        release = asyncio.Event()
+
+        async def slow() -> Outcome:
+            await release.wait()
+            return ok("booked")
+
+        call = asyncio.create_task(audited(store, "book_visit", "lead-1", {}, slow()))
+        await asyncio.sleep(0)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        release.set()
+        await asyncio.sleep(0.05)
+
+    asyncio.run(run())
+
+    assert store.audit_rows()[0]["decision"] == "booked"
+
+
+def test_a_crash_is_audited_and_answered(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    store = Store(tmp_path / "app.db")
+
+    async def crash(customer_phone: str) -> None:
+        raise KeyError(customer_phone)
+
+    work = crash("-".join(["212", "555", "0188"]))
+    reply = asyncio.run(audited(store, "book_visit", "lead-1", {}, work))
+
+    assert reply == {"ok": False, "error": "UPSTREAM_DOWN"}
+    assert store.audit_rows()[0]["decision"] == "server error: KeyError"
+    assert "crash" in caplog.text and "555-0188" not in caplog.text
+
+
+def test_a_new_demo_week_moves_the_offered_times_without_a_restart(tmp_path: Path) -> None:
+    state = tmp_path / "settings.local.yaml"
+    config = load_config(ENV | {"DB_PATH": str(tmp_path / "app.db")})
+    config = replace(config, demo_state_path=state)
+    Store(config.db_path).save_tokens(Tokens("access", "refresh", 4_000_000_000))
+    http = httpx.AsyncClient(transport=httpx.MockTransport(empty_calendar))
+    with TestClient(create_app(config, http), base_url=f"https://{HOST}") as client:
+        save_demo_state(state, DemoState(week=date(2035, 1, 1)))
+
+        reply = call(client, "find_open_times", lead_id="lead-1", visit_type="repair", zip="10001")
+
+    assert reply["slots"][0]["label"] == "Monday, January 1 at 8:00 AM"

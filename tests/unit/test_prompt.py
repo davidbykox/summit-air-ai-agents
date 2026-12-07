@@ -1,0 +1,150 @@
+import re
+
+import pytest
+
+from booking_core.settings import Settings, load_settings
+from prompt.build_prompt import render
+from server import SETTINGS_PATH
+
+MONEY = re.compile(r"\$\s?\d[\d,.]*\d|\$\s?\d|\d+\s?(?:dollars|USD)", re.IGNORECASE)
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return load_settings(SETTINGS_PATH)
+
+
+def test_the_only_price_is_the_diagnostic_fee_from_settings(settings: Settings) -> None:
+    text = render(settings.model_copy(update={"diagnostic_fee": 123}))
+    assert set(MONEY.findall(text)) == {"$123"}
+
+
+def test_the_waiver_is_promised_only_when_settings_say_so(settings: Settings) -> None:
+    assert "waived" in render(settings)
+    assert "waived" not in render(settings.model_copy(update={"fee_waived_if_repair": False}))
+
+
+def test_the_facts_come_from_settings(settings: Settings) -> None:
+    text = render(settings)
+    assert "Mon-Fri 8:00 AM to 6:00 PM; Sat 9:00 AM to 1:00 PM; Sun closed" in text
+    assert ", ".join(settings.service_zips) in text
+    assert settings.safety_message in text
+
+
+def test_offered_times_go_in_one_sentence_because_email_drops_line_breaks(
+    settings: Settings,
+) -> None:
+    for name in ("system.md.j2", "reactivation.md.j2"):
+        assert "in one sentence" in render(settings, name)
+
+
+def test_paragraphs_are_blank_line_separated_and_never_html(settings: Settings) -> None:
+    for name in ("system.md.j2", "reactivation.md.j2"):
+        answer = render(settings, name).split("YOUR ANSWER")[1].split("CONTACT")[0]
+        assert "blank line between paragraphs" in answer
+        assert "<" not in answer  # the workflow's email step keeps newlines (white-space: pre-line)
+
+
+def test_the_answer_must_start_with_the_message_not_a_note_on_the_decision(
+    settings: Settings,
+) -> None:
+    for name in ("system.md.j2", "reactivation.md.j2"):
+        assert "Begin with the message itself" in render(settings, name)
+
+
+def test_no_text_is_written_between_tool_calls_because_ghl_sends_all_of_it(
+    settings: Settings,
+) -> None:
+    # Dec 4: an email opened with "no stage change is needed. I'll send the times now."
+    for name in ("system.md.j2", "reactivation.md.j2"):
+        answer = render(settings, name).split("YOUR ANSWER")[1].split("CONTACT")[0]
+        assert "Write no text before or between tool calls" in answer
+        assert "stage" in answer and "tag" in answer
+
+
+def test_a_thank_you_after_booking_gets_a_one_line_closing_not_a_note(settings: Settings) -> None:
+    for name in ("system.md.j2", "reactivation.md.j2"):
+        assert "only says thanks" in render(settings, name)
+
+
+def test_the_lead_agent_must_check_before_saying_there_is_no_booking(settings: Settings) -> None:
+    text = render(settings)
+    assert "call my_visits with the phone number" in text
+    assert "never say there is no booking without calling it" in text
+
+
+def test_ghl_fills_the_lead_id_so_it_is_left_as_typed(settings: Settings) -> None:
+    text = render(settings)
+    assert "{{contact.id}}" in text
+    assert "{%" not in text
+
+
+REACTIVATION = "reactivation.md.j2"
+ITS_TOOLS = (
+    "get_quote",
+    "find_open_times",
+    "book_visit",
+    "book_estimate",
+    "book_reconfirm_visit",
+    "close_lost",
+)
+
+
+def test_the_reactivation_agent_states_only_the_two_prices_from_settings(
+    settings: Settings,
+) -> None:
+    rules = settings.reactivation.model_copy(update={"tune_up_price": 456})
+    changed = settings.model_copy(update={"diagnostic_fee": 123, "reactivation": rules})
+
+    assert set(MONEY.findall(render(changed, REACTIVATION))) == {"$123", "$456"}
+
+
+def test_the_reactivation_agent_is_told_of_its_six_tools_only(settings: Settings) -> None:
+    text = render(settings, REACTIVATION)
+
+    assert all(tool in text for tool in ITS_TOOLS)
+    assert "find_or_create_client" not in text and "check_service_area" not in text
+
+
+def test_the_reactivation_agent_gets_the_shared_safety_rules(settings: Settings) -> None:
+    text = render(settings, REACTIVATION)
+
+    assert settings.safety_message in text
+    assert "call no booking tool" in text and "NO_REPLY" in text
+
+
+def test_the_reactivation_facts_come_from_settings_and_the_contact(settings: Settings) -> None:
+    rules = settings.reactivation.model_copy(
+        update={"financing_text": "Pay over 12 months", "lost_reasons": ("price", "moved")}
+    )
+
+    text = render(settings.model_copy(update={"reactivation": rules}), REACTIVATION)
+
+    assert "Pay over 12 months" in text and "price, moved" in text
+    assert "{{contact.jobber_quote_id}}" in text and "{{contact.id}}" in text
+    assert "{%" not in text
+
+
+def reactivation_line(settings: Settings, start: str) -> str:
+    lines = render(settings, REACTIVATION).splitlines()
+    return next(line for line in lines if line.startswith(start))
+
+
+def test_a_time_picked_in_a_later_message_is_dated_again(settings: Settings) -> None:
+    # Each reply is a new run, and the earlier labels carry no year.
+    step = reactivation_line(settings, "3. When the customer picks a time")
+
+    assert "without preferred_start" in step
+
+
+def test_a_follow_up_is_noted_without_silencing_the_reply(settings: Settings) -> None:
+    rule = reactivation_line(settings, "- They need to check")
+
+    assert "note on the contact" in rule and "Talking" in rule
+    assert "needs-human" not in rule
+
+
+def test_a_past_customer_can_have_an_advisor_visit(settings: Settings) -> None:
+    rule = reactivation_line(settings, "- An advisor visit")
+
+    assert "reconfirm" in rule and "book_estimate" in rule
