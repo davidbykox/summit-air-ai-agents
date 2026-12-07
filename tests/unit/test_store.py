@@ -233,3 +233,10 @@ def test_a_huge_argument_is_scrubbed_quickly() -> None:
     scrub("a" * 100_000)
 
     assert time.monotonic() - started < 2
+
+
+def test_claim_reply_only_once(store: Store) -> None:
+    assert store.claim_reply("m1", "2026-12-08T10:00:00Z") is True
+    assert store.claim_reply("m1", "2026-12-08T10:00:05Z") is False
+    assert store.replied("m1") is True
+    assert store.replied("m2") is False

@@ -28,6 +28,8 @@ _An illustration. In Jobber, the visit's notes name the quote._
 
 **Results:** the demo passed, with [7 live reply scenarios run and 7 passed](testing.md).
 
+Also runs in [n8n](n8n-edition.md).
+
 [Watch the walkthrough](https://www.loom.com/share/ca7e2a9d1ec64a2cac841242ffa83f64) ·
 [Read real conversations](conversations.md)
 

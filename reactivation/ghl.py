@@ -62,8 +62,7 @@ async def board(ghl: Ghl) -> Board:
     stages = {stage["name"]: stage["id"] for stage in pipeline["stages"]}
     if absent := [name for name in (QUEUED, WON) if name not in stages]:
         raise GhlError(f"the {PIPELINE} pipeline has no stage named {', '.join(absent)}")
-    body = await ghl.call("GET", f"/locations/{ghl.location_id}/customFields")
-    ids = {f["fieldKey"].removeprefix("contact."): f["id"] for f in body["customFields"]}
+    ids = await ghl.field_ids()
     if missing := [key for key in FIELDS if key not in ids]:
         raise GhlError(f"GHL has no contact custom field {', '.join(missing)}")
     restartable = frozenset(stages[name] for name in RESTARTABLE if name in stages)

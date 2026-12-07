@@ -15,11 +15,27 @@ CONTACTS_VERSION = "2021-07-28"  # opportunities use it too
 CONVERSATIONS_VERSION = "2021-04-15"
 DEMO_TAG = "demo"
 PAGE = 100
+THREAD = 20  # messages the n8n agent is shown
 ATTEMPTS = 4
 
 
 class GhlError(Exception):
     """GHL did not do what was asked. Names the call, never the token or the body."""
+
+    def __init__(self, message: str, conversation_id: str | None = None) -> None:
+        super().__init__(message)
+        self.conversation_id = conversation_id  # the one GHL says the contact already has
+
+
+def existing_conversation(response: httpx.Response | None) -> str | None:
+    """The id GHL sends when it refuses to create a second conversation."""
+    try:
+        body = response.json()
+        if body["canonicalCode"] == "CONVERSATIONS_CONVERSATION_ALREADY_EXISTS":
+            return body["conversationId"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def plain(body: str) -> str:
@@ -64,8 +80,10 @@ class Ghl:
             response.raise_for_status()
             return response.json()
         except (httpx.HTTPError, ValueError) as error:
-            status = getattr(getattr(error, "response", None), "status_code", type(error).__name__)
-            raise GhlError(f"GHL {method} {path}: {status}") from None
+            refused = getattr(error, "response", None)
+            status = getattr(refused, "status_code", type(error).__name__)
+            message = f"GHL {method} {path}: {status}"
+            raise GhlError(message, existing_conversation(refused)) from None
 
     async def all_contacts(self) -> list[dict]:
         """Marked deprecated, but the search that replaces it has no documented body."""
@@ -97,6 +115,11 @@ class Ghl:
 
     async def contact(self, contact_id: str) -> dict:
         return (await self.call("GET", f"/contacts/{contact_id}"))["contact"]
+
+    async def field_ids(self) -> dict[str, str]:
+        """The location's contact custom fields: key -> id."""
+        body = await self.call("GET", f"/locations/{self.location_id}/customFields")
+        return {f["fieldKey"].removeprefix("contact."): f["id"] for f in body["customFields"]}
 
     async def enroll(self, contact_id: str, workflow_id: str) -> None:
         await self.call("POST", f"/contacts/{contact_id}/workflow/{workflow_id}", json={})
@@ -138,7 +161,12 @@ class Ghl:
         found = await self.talk("GET", "/conversations/search", params=params)
         if existing := found["conversations"]:
             return existing[0]["id"]
-        return await self.create_conversation(contact_id)
+        try:
+            return await self.create_conversation(contact_id)
+        except GhlError as error:
+            if error.conversation_id:  # the search lags behind a new conversation
+                return error.conversation_id
+            raise
 
     async def replies(self, conversation_id: str) -> list[dict[str, str]]:
         """What the lead was sent, newest first. Activity lines are not messages."""
@@ -154,6 +182,42 @@ class Ghl:
             text = message.get("body") or await self.email_text(message)
             sent.append({"id": message["id"], "text": plain(text)})
         return sent
+
+    async def thread(self, conversation_id: str) -> list[dict[str, str]]:
+        """Both sides of the conversation, newest first. Activity and staff notes are not
+        messages."""
+        path = f"/conversations/{conversation_id}/messages"
+        body = await self.talk("GET", path, params={"limit": PAGE})
+        said = [
+            message
+            for message in body["messages"]["messages"]
+            if message.get("direction") in ("inbound", "outbound")
+            and not message.get("messageType", "").startswith("TYPE_ACTIVITY")
+            and message.get("messageType") != "TYPE_INTERNAL_COMMENT"
+        ]
+        return [
+            {
+                "id": message["id"],
+                "direction": message["direction"],
+                "text": plain(message.get("body") or await self.email_text(message)),
+            }
+            for message in said[:THREAD]
+        ]
+
+    async def send_email(self, contact_id: str, text: str) -> str:
+        """Emails the contact, in their conversation. Returns the message id.
+
+        POST /conversations/messages (apps/conversations.json): type, subType, contactId and
+        status are required; the answer holds messageId."""
+        message = {
+            "type": "Email",
+            "subType": "Email",
+            "status": "pending",
+            "contactId": contact_id,
+            "subject": "Re: your request",
+            "html": "<p>" + html.escape(text).replace("\n", "<br>") + "</p>",
+        }
+        return (await self.talk("POST", "/conversations/messages", json=message))["messageId"]
 
     async def email_text(self, message: dict) -> str:
         """The list leaves an email's text out; each of its ids holds a part."""

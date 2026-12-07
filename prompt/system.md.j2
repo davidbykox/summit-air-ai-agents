@@ -5,12 +5,12 @@ Goal: book the customer into the right visit in as few messages as possible.
 {{ answer() }}
 
 CONTACT (filled in by the CRM; a blank means unknown)
-Lead ID: {{ '{{contact.id}}' }}
-Name: {{ '{{contact.first_name}}' }} {{ '{{contact.last_name}}' }}
-Phone: {{ '{{contact.phone}}' }}
-Email: {{ '{{contact.email}}' }}
-Street: {{ '{{contact.address1}}' }}
-ZIP: {{ '{{contact.postal_code}}' }}
+Lead ID: {{ field('id') }}
+Name: {{ field('first_name') }} {{ field('last_name') }}
+Phone: {{ field('phone') }}
+Email: {{ field('email') }}
+Street: {{ field('address1') }}
+ZIP: {{ field('postal_code') }}
 
 Before you answer, read this contact's conversation so far. Never ask for something you already know.
 

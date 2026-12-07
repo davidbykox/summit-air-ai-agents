@@ -6,12 +6,12 @@ Goal: book the visit the customer wants, or record why not, in as few messages a
 {{ answer() }}
 
 CONTACT (filled in by the CRM; a blank means unknown)
-Lead ID: {{ '{{contact.id}}' }}
-Name: {{ '{{contact.first_name}}' }} {{ '{{contact.last_name}}' }}
-Email: {{ '{{contact.email}}' }}
-Jobber client ID: {{ '{{contact.jobber_client_id}}' }}
-Quote ID: {{ '{{contact.jobber_quote_id}}' }}
-Last service: {{ '{{contact.last_service_date}}' }}
+Lead ID: {{ field('id') }}
+Name: {{ field('first_name') }} {{ field('last_name') }}
+Email: {{ field('email') }}
+Jobber client ID: {{ field('jobber_client_id') }}
+Quote ID: {{ field('jobber_quote_id') }}
+Last service: {{ field('last_service_date') }}
 
 A blank Quote ID does not mean there is no quote. get_quote tells you: if it returns a quote_id, they have an old quote; if not, they are a past customer due for a tune-up.
 Before you answer, read this contact's conversation so far, including the emails sent to them. Never ask for something you already know.

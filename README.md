@@ -21,6 +21,11 @@ _Portfolio demo. Summit Air HVAC is not a real company. Every name, quote and bo
 
 Both demos passed and are complete.
 
+## Also runs in n8n
+
+The same two agents can run in n8n. In a live test
+on Dec 7, 2026, 6 of 6 scripted conversations passed. [The n8n edition](docs/n8n-edition.md).
+
 **What you would need:** Jobber and GoHighLevel. It works by website form, website chat and email.
 It does not answer phone calls or send texts, and it does not move or cancel visits. The pictures
 marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
@@ -46,6 +51,7 @@ marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.m
 | Page | What is there |
 | ---- | ------------- |
 | [How it works](docs/how-it-works.md) | The whole path on one diagram |
+| [n8n edition](docs/n8n-edition.md) | The same agents in n8n, with workflows to import |
 | [Real conversations](docs/conversations.md) | What the AI actually wrote |
 | [Guardrails](docs/guardrails.md) | The rules and their tests |
 | [GoHighLevel setup](docs/ghl-setup.md) | Agents, workflows and pipeline, with screenshots |
@@ -58,7 +64,7 @@ marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.m
 ## For developers
 
 Python 3.12, an [MCP](https://modelcontextprotocol.io/) server over HTTP, Jobber's GraphQL API,
-GoHighLevel's AI agents and workflows, SQLite. 680 unit tests, none of which touch the network.
+GoHighLevel's AI agents and workflows, SQLite. 741 unit tests, none of which touch the network.
 
 ```bash
 uv sync --locked

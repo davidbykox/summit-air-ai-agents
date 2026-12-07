@@ -19,6 +19,8 @@ safety rules the AI cannot break.
 
 **Results:** the demo passed. Form, chat and email leads each got a reply within 60 seconds.
 
+Also runs in [n8n](n8n-edition.md).
+
 [Watch the 3-minute walkthrough](https://www.loom.com/share/7ee3fc577d794aa989518c9c05745dc5)
 
 ## For developers

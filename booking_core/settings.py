@@ -134,6 +134,8 @@ class Settings(Strict):
     quiet_hours: tuple[LocalTime, LocalTime]  # may run past midnight
     hazard_terms: Annotated[tuple[HazardTerm, ...], Field(min_length=1)]
     safety_message: Text
+    # GHL custom field id holding the web form's message; "" = there is no form.
+    form_message_field: str = ""
     slot_token_ttl_minutes: Positive
     reactivation: Reactivation
 

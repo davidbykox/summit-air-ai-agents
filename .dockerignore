@@ -8,3 +8,4 @@
 !booking_core/*.py
 !scripts/*.py
 !reactivation/*.py
+!n8n_edition/*.py

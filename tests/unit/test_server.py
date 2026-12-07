@@ -350,3 +350,38 @@ def test_a_new_demo_week_moves_the_offered_times_without_a_restart(tmp_path: Pat
         reply = call(client, "find_open_times", lead_id="lead-1", visit_type="repair", zip="10001")
 
     assert reply["slots"][0]["label"] == "Monday, January 1 at 8:00 AM"
+
+
+BRIDGE = {"N8N_BRIDGE": "1", "GHL_API_TOKEN": "ghl-token", "GHL_LOCATION_ID": "loc"}
+
+
+def test_bridge_routes_need_the_bearer_token(tmp_path: Path) -> None:
+    config = load_config(ENV | BRIDGE | {"DB_PATH": str(tmp_path / "app.db")})
+    with TestClient(create_app(config), base_url=f"https://{HOST}") as bridged:
+        for path in ("/n8n/inbound", "/n8n/reply"):
+            assert bridged.post(path, json={}).status_code == 401
+            assert bridged.post(path, json={}, headers=BEARER).status_code == 400
+
+
+def test_bridge_is_off_unless_asked_for(client: TestClient) -> None:
+    assert client.post("/n8n/inbound", json={}, headers=BEARER).status_code == 404
+
+
+def test_bridge_needs_the_ghl_token() -> None:
+    with pytest.raises(ValueError, match="GHL_API_TOKEN"):
+        load_config(ENV | {"N8N_BRIDGE": "1"})
+
+
+def test_the_bridge_adds_four_actions_with_fixed_values(tmp_path: Path) -> None:
+    config = load_config(ENV | BRIDGE | {"DB_PATH": str(tmp_path / "app.db")})
+    with TestClient(create_app(config), base_url=f"https://{HOST}") as bridged:
+        names = {tool["name"] for tool in rpc(bridged, "tools/list", {})["tools"]}
+        refused = rpc(
+            bridged,
+            "tools/call",
+            {"name": "add_tag", "arguments": {"lead_id": "c1", "tag": "ai-paused"}},
+        )
+
+    assert {"add_tag", "set_stage", "add_note", "set_reminder_month"} <= names
+    assert len(names) == 13
+    assert refused["isError"] and "BAD_INPUT" in refused["content"][0]["text"]

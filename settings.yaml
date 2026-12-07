@@ -67,6 +67,7 @@ safety_message: >
   company or 911 from outside. We're alerting our on-call technician.
 
 slot_token_ttl_minutes: 15
+form_message_field: <ghl-field-id> # GHL field behind the form's "What's happening?"
 
 reactivation: # Demo 2
   stale_quote_days: [30, 180]
