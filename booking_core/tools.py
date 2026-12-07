@@ -171,10 +171,10 @@ class BookingServer(MCPServer):
     """The SDK checks arguments before a tool runs. This audits and answers those
     refusals too, without the SDK's message, which repeats the values sent."""
 
-    def __init__(self, tools: Tools) -> None:
+    def __init__(self, tools: Tools, extra: tuple[Callable, ...] = ()) -> None:
         super().__init__("summit-booking")
         self.tools = tools
-        for tool in tools.all():
+        for tool in (*tools.all(), *extra):
             self.add_tool(tool)
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:

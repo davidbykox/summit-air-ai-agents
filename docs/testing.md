@@ -10,7 +10,7 @@ Both demos passed and are complete.
 
 ### Unit tests
 
-680 tests, no network: Jobber and GHL are replaced with `httpx.MockTransport` and fakes, and the
+741 tests, no network: Jobber and GHL are replaced with `httpx.MockTransport` and fakes, and the
 tests set the clock themselves.
 
 ```bash
@@ -41,5 +41,8 @@ quote approved mid-chat, r06 went elsewhere, r07 not now and staff takeover, r09
 **Demo 1, Nov 29, 2026:** scripted leads including gas and CO (s01, s02, s04), no heat (s07) and a
 replacement estimate (s13) passed. Form, chat and email leads each got a reply within 60 seconds.
 Website chat ran through the GHL workflows then; it moved to GHL's Conversation AI on Dec 4, 2026.
+
+**n8n edition, Dec 7, 2026: 6 scenarios, 6 passed,** three of them on a second run.
+[Details](n8n-edition.md).
 
 `make live` runs the booking tools against a real Jobber test account.

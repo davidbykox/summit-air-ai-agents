@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS campaign_contacts (
 
 CREATE TABLE IF NOT EXISTS skip_log (
   id INTEGER PRIMARY KEY, jobber_client_id TEXT NOT NULL, rule TEXT NOT NULL, at TEXT NOT NULL);
+
+-- The n8n edition: customer messages already answered, so one gets one reply.
+CREATE TABLE IF NOT EXISTS n8n_replies (message_id TEXT PRIMARY KEY, at TEXT NOT NULL);
 """
 # Columns added since Demo 1's database was made. Append only: never edit a line.
 ADDED_COLUMNS = (
@@ -314,6 +317,18 @@ class Store:
     def skips(self) -> list[tuple[str, str]]:
         rows = self.db.execute("SELECT jobber_client_id, rule FROM skip_log ORDER BY id")
         return [(row[0], row[1]) for row in rows]
+
+    def replied(self, message_id: str) -> bool:
+        row = self.db.execute("SELECT 1 FROM n8n_replies WHERE message_id = ?", (message_id,))
+        return row.fetchone() is not None
+
+    def claim_reply(self, message_id: str, at: str) -> bool:
+        """True for the first claim only. One statement, so two cannot both win."""
+        with self.db:
+            changed = self.db.execute(
+                "INSERT OR IGNORE INTO n8n_replies VALUES (?, ?)", (message_id, at)
+            )
+        return changed.rowcount == 1
 
     def audit(
         self,

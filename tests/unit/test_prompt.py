@@ -3,6 +3,7 @@ import re
 import pytest
 
 from booking_core.settings import Settings, load_settings
+from n8n_edition.bridge import CONTACT_FIELDS, CUSTOM_FIELDS
 from prompt.build_prompt import render
 from server import SETTINGS_PATH
 
@@ -148,3 +149,32 @@ def test_a_past_customer_can_have_an_advisor_visit(settings: Settings) -> None:
     rule = reactivation_line(settings, "- An advisor visit")
 
     assert "reconfirm" in rule and "book_estimate" in rule
+
+
+def test_ghl_render_keeps_ghls_merge_fields(settings: Settings) -> None:
+    assert "Lead ID: {{contact.id}}" in render(settings)
+    assert "$json" not in render(settings)
+
+
+@pytest.mark.parametrize("template", ["system.md.j2", "reactivation.md.j2"])
+def test_n8n_render_has_no_ghl_fields(settings: Settings, template: str) -> None:
+    text = render(settings, template, host="n8n")
+
+    assert "{{contact." not in text and "{{ $json.contact.id }}" in text
+    assert text.endswith("{{ $json.history }}\n")
+
+
+@pytest.mark.parametrize("template", ["system.md.j2", "reactivation.md.j2"])
+def test_every_field_the_n8n_prompt_reads_is_sent_to_it(settings: Settings, template: str) -> None:
+    read = set(re.findall(r"\$json\.contact\.(\w+)", render(settings, template, host="n8n")))
+
+    assert read <= {*CONTACT_FIELDS, *CUSTOM_FIELDS}
+
+
+def test_the_n8n_prompt_names_the_action_tools(settings: Settings) -> None:
+    lead = render(settings, host="n8n")
+    reactivation = render(settings, "reactivation.md.j2", host="n8n")
+
+    assert "add_tag" in lead and "set_stage" in lead and "add_note" not in lead
+    assert "add_note" in reactivation and "set_reminder_month" in reactivation
+    assert "add_tag" not in render(settings)

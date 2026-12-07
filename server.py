@@ -28,6 +28,8 @@ from booking_core.settings import load_settings
 from booking_core.slots import MIN_KEY_BYTES
 from booking_core.store import Store
 from booking_core.tools import BookingServer, Tools
+from n8n_edition import bridge
+from n8n_edition.actions import Actions
 from reactivation.release import hourly, run_once, summary
 from scripts.demo_state import demo_start
 from scripts.ghl import Ghl
@@ -50,6 +52,8 @@ class Config:
     demo_state_path: Path = DEMO_STATE_PATH
     # GHL token and location, set only when this server runs the hourly release.
     release_ghl: tuple[str, str] | None = field(default=None, repr=False)
+    # The same pair, set only when this server answers n8n.
+    bridge_ghl: tuple[str, str] | None = field(default=None, repr=False)
 
 
 def required(env: Mapping[str, str], name: str) -> str:
@@ -72,9 +76,11 @@ def load_config(env: Mapping[str, str]) -> Config:
         slot_key = b""
     if len(slot_key) < MIN_KEY_BYTES:
         raise ValueError(f"SLOT_SIGNING_KEY needs {MIN_KEY_BYTES} random bytes written as hex")
-    release_ghl = None
-    if env.get("RELEASE_HOURLY") == "1":
-        release_ghl = (required(env, "GHL_API_TOKEN"), required(env, "GHL_LOCATION_ID"))
+    def ghl_pair(flag: str) -> tuple[str, str] | None:
+        if env.get(flag) != "1":
+            return None
+        return required(env, "GHL_API_TOKEN"), required(env, "GHL_LOCATION_ID")
+
     return Config(
         public_host=env.get("PUBLIC_HOST") or None,
         credentials=Credentials(client_id, secret),
@@ -82,7 +88,8 @@ def load_config(env: Mapping[str, str]) -> Config:
         jobber=App(required(env, "JOBBER_CLIENT_ID"), required(env, "JOBBER_CLIENT_SECRET")),
         jobber_api_version=required(env, "JOBBER_API_VERSION"),
         db_path=env.get("DB_PATH") or "app.db",
-        release_ghl=release_ghl,
+        release_ghl=ghl_pair("RELEASE_HOURLY"),
+        bridge_ghl=ghl_pair("N8N_BRIDGE"),
     )
 
 
@@ -120,7 +127,12 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
         store,
         settings,
     )
-    mcp = BookingServer(tools)
+    n8n_routes, n8n_tools = [], ()
+    if config.bridge_ghl:
+        ghl_for_n8n = Ghl(http, *config.bridge_ghl)
+        n8n_routes = bridge.routes(ghl_for_n8n, store, settings)
+        n8n_tools = Actions(ghl_for_n8n, store).all()
+    mcp = BookingServer(tools, n8n_tools)
     mcp_app = mcp.streamable_http_app(
         stateless_http=True, transport_security=transport_security(config.public_host)
     )
@@ -155,6 +167,7 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
         routes=[
             Route("/healthz", healthz),
             Route(LOG_PATH, audit_page),
+            *n8n_routes,
             Mount("/", app=mcp_app),  # "/" must stay last
         ],
         middleware=[Middleware(RequireAuth, credentials=config.credentials)],
