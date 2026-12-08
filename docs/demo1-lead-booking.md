@@ -21,6 +21,8 @@ safety rules the AI cannot break.
 
 Also runs in [n8n](n8n-edition.md).
 
+I package the GHL side as a snapshot: [snapshot test](snapshot.md).
+
 [Watch the 3-minute walkthrough](https://www.loom.com/share/7ee3fc577d794aa989518c9c05745dc5)
 
 ## For developers

@@ -30,6 +30,8 @@ _An illustration. In Jobber, the visit's notes name the quote._
 
 Also runs in [n8n](n8n-edition.md).
 
+I package the GHL side as a snapshot: [snapshot test](snapshot.md).
+
 [Watch the walkthrough](https://www.loom.com/share/ca7e2a9d1ec64a2cac841242ffa83f64) ·
 [Read real conversations](conversations.md)
 
