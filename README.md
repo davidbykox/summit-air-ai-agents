@@ -30,6 +30,8 @@ on Dec 7, 2026, 6 of 6 scripted conversations passed. [The n8n edition](docs/n8n
 It does not answer phone calls or send texts, and it does not move or cancel visits. The pictures
 marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
 
+I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
+
 ## Why it is safe
 
 **The AI decides what to say. The server decides what is allowed.**
@@ -55,6 +57,7 @@ marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.m
 | [Real conversations](docs/conversations.md) | What the AI actually wrote |
 | [Guardrails](docs/guardrails.md) | The rules and their tests |
 | [GoHighLevel setup](docs/ghl-setup.md) | Agents, workflows and pipeline, with screenshots |
+| [Snapshot test](docs/snapshot.md) | The setup copied to another sub-account and booking there |
 | [Connector and tools](docs/connector-and-tools.md) | What the AI is able to do |
 | [Prompts](docs/prompts.md) | What the agents are told, and why |
 | [APIs](docs/apis.md) | The Jobber and GoHighLevel calls |
