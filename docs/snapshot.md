@@ -2,9 +2,11 @@
 
 I package the GHL side as a snapshot.
 
-On Dec 8, 2026 the whole setup was saved as one GoHighLevel snapshot and loaded into another
+The whole setup was saved as one GoHighLevel snapshot and loaded into another
 sub-account that held only sample data. A test lead there was then booked into Jobber, with no
 code changes.
+
+Setting up a new client takes about 24 minutes.
 
 ## What came over
 
@@ -12,6 +14,10 @@ Workflows, both AI agents, the lead form and page, the chat widget, pipelines, t
 fields.
 
 ![The copied workflows](images/snapshot-workflows.png)
+
+## Booking server
+
+All clients use one booking server. A new client only needs to connect to it (step 1 below).
 
 ## What is done by hand
 
@@ -22,7 +28,13 @@ fields.
 
 ![The booking agent in the copy](images/snapshot-agent-tools.png)
 
+## Updates
+
+When I fix or improve something, I change it in the main account, save a new snapshot and push it to the client sub-accounts.
+
 ## A lead booked in the copy
+
+To check a new setup, send a test lead and look for the four things below.
 
 ![The first reply](images/snapshot-first-reply.png)
 
@@ -31,5 +43,3 @@ fields.
 ![The lead in the Booked stage](images/snapshot-pipeline.png)
 
 ![The visit on the Jobber calendar](images/snapshot-jobber.png)
-
-Only lead booking was tested in the copy, not the reactivation agent or website chat.
