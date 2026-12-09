@@ -1,45 +1,68 @@
-# GoHighLevel snapshot
+# GoHighLevel snapshot: the whole setup, reusable for any new client
 
-I package the GHL side as a snapshot.
+**In short:** everything built inside GoHighLevel (GHL) for Summit Air (the two AI agents,
+workflows, lead form, chat widget and pipeline) is packaged as one GHL snapshot. Loading it into
+a fresh sub-account gives a new HVAC client the same lead-to-booking system in about
+**24 minutes**, with four manual steps and **no code changes**.
 
-The whole setup was saved as one GoHighLevel snapshot and loaded into another
-sub-account that held only sample data. A test lead there was then booked into Jobber, with no
-code changes.
+## What a snapshot is
 
-Setting up a new client takes about 24 minutes.
+A snapshot is GHL's template feature. It copies the build of one sub-account (one client's
+account inside an agency's GHL) so it can be loaded into another. I build and maintain
+everything in one main account, then use the snapshot to roll it out to clients.
 
-## What came over
+## How I tested it
 
-Workflows, both AI agents, the lead form and page, the chat widget, pipelines, tags and custom
-fields.
+I loaded the snapshot into a separate sub-account that held only sample data and sent a test
+lead. The AI agent replied and booked the visit into Jobber end to end, without any code changes.
 
-![The copied workflows](images/snapshot-workflows.png)
+## What the snapshot copies
 
-## Booking server
+- **Two AI agents:** one answers new leads, one follows up old quotes.
+- **Workflows:** the automations that start the agents and move each lead through the pipeline.
+- **Lead form and landing page**, plus the **chat widget** for the website.
+- **Pipelines, tags and custom fields:** where each lead's stage and details are tracked.
 
-All clients use one booking server. A new client only needs to connect to it (step 1 below).
+![The workflows after loading the snapshot](images/snapshot-workflows.png)
 
-## What is done by hand
+## What stays outside GHL: the booking server
 
-1. Connect the booking server and enter its secret.
-2. Tick the tools the agent may use.
-3. Publish the agent.
-4. Publish the workflows that arrive as drafts.
+The agents don't write to Jobber directly. They call a booking server, which only books a truly
+open time inside the service area and refuses any message about a gas leak or carbon monoxide.
+One server serves every client, so a new client only has to connect to it (step 1 below).
 
-![The booking agent in the copy](images/snapshot-agent-tools.png)
+## Four manual steps per new client
 
-## Updates
+Snapshots don't carry secrets or published status, so these are done by hand:
 
-When I fix or improve something, I change it in the main account, save a new snapshot and push it to the client sub-accounts.
+1. **Connect the booking server** and paste its secret key.
+2. **Choose the tools** the agent is allowed to call on the booking server.
+3. **Publish the AI agent.**
+4. **Publish the workflows**, which arrive as drafts.
 
-## A lead booked in the copy
+![The booking agent's tools in the new sub-account](images/snapshot-agent-tools.png)
 
-To check a new setup, send a test lead and look for the four things below.
+## Shipping updates to every client
 
-![The first reply](images/snapshot-first-reply.png)
+When I fix or improve something, I change it once in the main account, save a new snapshot
+version and push it to the client sub-accounts. Every client gets the change without a rebuild.
 
-![The confirmation](images/snapshot-confirmation.png)
+## Checklist: is a new setup working?
 
-![The lead in the Booked stage](images/snapshot-pipeline.png)
+Send a test lead and confirm all four:
 
-![The visit on the Jobber calendar](images/snapshot-jobber.png)
+1. **The agent replies** to the lead.
+
+   ![The first reply](images/snapshot-first-reply.png)
+
+2. **The lead gets a booking confirmation.**
+
+   ![The confirmation](images/snapshot-confirmation.png)
+
+3. **The lead moves to the Booked stage** in the pipeline.
+
+   ![The lead in the Booked stage](images/snapshot-pipeline.png)
+
+4. **The visit appears on the Jobber calendar.**
+
+   ![The visit on the Jobber calendar](images/snapshot-jobber.png)
