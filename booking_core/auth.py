@@ -29,12 +29,15 @@ def matches(header: str, scheme: str, expected: str) -> bool:
 
 
 class RequireAuth:
-    def __init__(self, app: ASGIApp, credentials: Credentials) -> None:
+    def __init__(
+        self, app: ASGIApp, credentials: Credentials, open_paths: frozenset[str] = OPEN_PATHS
+    ) -> None:
         self.app = app
         self.credentials = credentials
+        self.open_paths = open_paths
 
     def allows(self, path: str, header: str) -> bool:
-        if path in OPEN_PATHS:
+        if path in self.open_paths:
             return True
         if path != LOG_PATH:
             return matches(header, "bearer", self.credentials.secret)

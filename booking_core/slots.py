@@ -168,8 +168,9 @@ def mac(body: bytes, key: bytes) -> bytes:
 
 
 def check_lead(lead_id: str) -> None:
-    # The agent editor's test chat sends the literal "{{contact.id}}" for every lead.
-    if not lead_id.strip() or "{{" in lead_id:
+    # A chat or call platform sends its own placeholder, "{{contact.id}}" or "{call_id}",
+    # for every lead when a variable is not filled in.
+    if not lead_id.strip() or "{" in lead_id or "}" in lead_id:
         raise BadSlot("not a lead id")  # the value is not echoed into logs
 
 

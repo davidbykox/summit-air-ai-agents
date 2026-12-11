@@ -1,6 +1,6 @@
 import sqlite3
 import time
-from dataclasses import astuple
+from dataclasses import astuple, replace
 from pathlib import Path
 
 import pytest
@@ -240,3 +240,21 @@ def test_claim_reply_only_once(store: Store) -> None:
     assert store.claim_reply("m1", "2026-12-08T10:00:05Z") is False
     assert store.replied("m1") is True
     assert store.replied("m2") is False
+
+
+def test_only_bookings_older_than_the_cutoff_are_listed(store: Store) -> None:
+    newer = replace(BOOKING, idempotency_key="k-new", jobber_item_id="visit-new")
+    store.save_booking(replace(BOOKING, idempotency_key="k-old"))
+    store.save_booking(newer)
+    with store.db:
+        store.db.execute(
+            "UPDATE bookings SET created_at = '2026-12-01 10:00:00' WHERE idempotency_key = 'k-old'"
+        )
+
+    old = store.bookings_made_before("2026-12-02 00:00:00")
+
+    assert [b.idempotency_key for b in old] == ["k-old"]
+    store.forget_bookings(["k-old"])
+    assert store.bookings_made_before("2099-01-01 00:00:00") == [newer]
+
+

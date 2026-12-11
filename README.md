@@ -1,34 +1,39 @@
-# Summit Air HVAC: AI agents that book into Jobber
+# Summit Air HVAC: AI that books into Jobber
+
+**Try it: [call the Summit Air demo line](https://davidbykox.github.io/summit-air-ai-agents/).** An AI receptionist answers, finds a time that is really free in Jobber, and books your visit while you talk. Your booking then appears on a calendar on the page.
 
 [![CI](https://github.com/davidbykox/summit-air-ai-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/davidbykox/summit-air-ai-agents/actions/workflows/ci.yml)
 
-An HVAC (heating and cooling) company loses work in two places: new leads nobody answers in
-time, and old quotes nobody follows up. These AI assistants answer both and put the visit
-straight on the company's calendar in Jobber, its job software. The AI writes the messages, but
-it can only book what the server allows: a really open time, inside the service area, and never
-for a message that mentions a gas leak or carbon monoxide.
+![The demo page: the phone number, things to say, and a safety note](docs/images/voice-page-top.jpg)
+
+An HVAC (heating and cooling) company loses work in three places: calls nobody picks up, new leads nobody answers in time, and old quotes nobody follows up. These AI assistants cover all three and put the visit straight on the company's calendar in Jobber, its job software. The AI talks, but it can only book what the server allows: a really open time, inside the service area, and never for a message that mentions a gas leak or carbon monoxide.
 
 _Portfolio demo. Summit Air HVAC is not a real company. Every name, quote and booking is test data._
 
-![Illustration: a late-night chat lead on the left, the booked repair visit on the right](docs/images/illustration-lead-booking.png)
-
-## Two demos
+## Three demos
 
 | Demo | What it does for the business | Walkthrough |
 | ---- | ----------------------------- | ----------- |
+| [**Phone receptionist**](docs/voice-receptionist.md) | Answers a real phone number, books the visit during the call, and shows it on a live calendar | Call it: [demo page](https://davidbykox.github.io/summit-air-ai-agents/) |
 | [Lead booking](docs/demo1-lead-booking.md) | Answers new form, chat and email leads and books the visit | [3-minute video](https://www.loom.com/share/7ee3fc577d794aa989518c9c05745dc5) |
 | [Revenue reactivation](docs/demo2-reactivation.md) | Answers replies to old quotes and past customers and books them | [Video](https://www.loom.com/share/ca7e2a9d1ec64a2cac841242ffa83f64) |
 
-Both demos passed and are complete.
+All three are built and tested.
 
-## Also runs in n8n
+**Also runs in n8n:** the lead and reactivation agents can run in n8n too. In a live test on Dec 7, 2026, 6 of 6 scripted conversations passed. [The n8n edition](docs/n8n-edition.md).
 
-The same two agents can run in n8n. In a live test
-on Dec 7, 2026, 6 of 6 scripted conversations passed. [The n8n edition](docs/n8n-edition.md).
+## The phone receptionist in 30 seconds
 
-**What you would need:** Jobber and GoHighLevel. It works by website form, website chat and email.
-It does not answer phone calls or send texts, and it does not move or cancel visits. The pictures
-marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
+1. You call the number on the [demo page](https://davidbykox.github.io/summit-air-ai-agents/).
+2. The AI asks what is wrong, then your street and ZIP code.
+3. It offers times that are free in Jobber, and you pick one.
+4. It books the visit and reads back the day, time and address.
+5. A few seconds later the visit shows on the page's calendar. The calendar shows the kind of visit and the time, never a name, phone number or address.
+
+![The dispatch board with a booked emergency repair](docs/images/voice-page-board.jpg)
+
+**What you would need:** Jobber, and a voice platform for the phone line (this demo uses Retell AI). The lead and reactivation demos use GoHighLevel instead, by website form, website chat and email.
+The phone line sends no texts or emails and does not move or cancel visits. The pictures marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
 
 I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 
@@ -36,12 +41,13 @@ I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 
 **The AI decides what to say. The server decides what is allowed.**
 
-- Messages that mention a gas smell or carbon monoxide are not booked. The customer is told to leave the house and call the gas
-  company or 911; for form and email messages, staff are alerted too.
+- Messages and calls that mention a gas smell or carbon monoxide are not booked. The customer is told to leave the house and call the gas
+  company or 911; for form and email messages, staff are alerted too. The phone line sends no alert.
 - Only times really open in Jobber can be booked, inside working hours, with the right length.
 - Asking twice never books twice, and a returning customer is not added again.
 - The AI cannot change a price in Jobber. Its instructions forbid discounts and new prices, and test
   runs fail if it states any other figure.
+- The phone number has limits: calls end after 5 minutes, and one number gets 3 calls a day.
 - Old quotes are followed up a few people a day (5 in this demo), starting in daytime only.
 - Staff can step in: when a person replies, the AI stops. Billing, complaints and unclear messages
   go to a person.
@@ -52,6 +58,7 @@ I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 
 | Page | What is there |
 | ---- | ------------- |
+| [Phone receptionist](docs/voice-receptionist.md) | How a call goes, the board, and the limits on a public number |
 | [How it works](docs/how-it-works.md) | The whole path on one diagram |
 | [n8n edition](docs/n8n-edition.md) | The same agents in n8n, with workflows to import |
 | [Real conversations](docs/conversations.md) | What the AI actually wrote |
@@ -67,7 +74,7 @@ I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 ## For developers
 
 Python 3.12, an [MCP](https://modelcontextprotocol.io/) server over HTTP, Jobber's GraphQL API,
-GoHighLevel's AI agents and workflows, SQLite. 741 unit tests, none of which touch the network.
+GoHighLevel's AI agents and workflows, SQLite. 778 unit tests, none of which touch the network.
 
 ```bash
 uv sync --locked

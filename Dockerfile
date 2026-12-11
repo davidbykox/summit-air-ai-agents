@@ -13,6 +13,7 @@ RUN uv sync --locked
 COPY booking_core booking_core
 COPY scripts scripts
 COPY reactivation reactivation
+COPY voice_line voice_line
 COPY n8n_edition n8n_edition
 COPY server.py settings.yaml ./
 

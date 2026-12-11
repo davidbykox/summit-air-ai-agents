@@ -263,15 +263,16 @@ def summary(checked: Checked, released: Released) -> str:
 async def hourly(
     run: Callable[[], Awaitable[str]],
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    name: str = "release",
 ) -> None:
     """Runs now and every hour after. A failed run is logged and the next one tries."""
     while True:
         try:
-            log.info("release run\n%s", await run())
+            log.info("%s run\n%s", name, await run())
         except (JobberError, GhlError) as error:
-            log.error("release run failed: %s", error)
+            log.error("%s run failed: %s", name, error)
         except Exception as error:  # the type only: the message may hold customer details
-            log.error("release run failed: %s", type(error).__name__)
+            log.error("%s run failed: %s", name, type(error).__name__)
         await sleep(EVERY_SECONDS)
 
 

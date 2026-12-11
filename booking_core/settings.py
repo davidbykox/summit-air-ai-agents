@@ -118,6 +118,11 @@ class Reactivation(Strict):
     lost_reasons: Annotated[tuple[Text, ...], Field(min_length=1)]
 
 
+class VoiceLimits(Strict):
+    calls_per_number_per_day: Positive
+    calls_per_day: Positive
+
+
 class Settings(Strict):
     company: Text
     timezone: Annotated[str, AfterValidator(known_timezone)]
@@ -134,10 +139,12 @@ class Settings(Strict):
     quiet_hours: tuple[LocalTime, LocalTime]  # may run past midnight
     hazard_terms: Annotated[tuple[HazardTerm, ...], Field(min_length=1)]
     safety_message: Text
+    voice_safety_message: Text  # the phone line sends no staff alert, so it promises none
     # GHL custom field id holding the web form's message; "" = there is no form.
     form_message_field: str = ""
     slot_token_ttl_minutes: Positive
     reactivation: Reactivation
+    voice_limits: VoiceLimits
 
     @model_validator(mode="after")
     def check_rules_agree(self) -> Self:

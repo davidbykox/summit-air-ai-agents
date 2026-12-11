@@ -3,8 +3,9 @@ import re
 import pytest
 
 from booking_core.settings import Settings, load_settings
+from booking_core.tools import VOICE_TOOLS
 from n8n_edition.bridge import CONTACT_FIELDS, CUSTOM_FIELDS
-from prompt.build_prompt import render
+from prompt.build_prompt import CALL_ID, NOW, render
 from server import SETTINGS_PATH
 
 MONEY = re.compile(r"\$\s?\d[\d,.]*\d|\$\s?\d|\d+\s?(?:dollars|USD)", re.IGNORECASE)
@@ -178,3 +179,56 @@ def test_the_n8n_prompt_names_the_action_tools(settings: Settings) -> None:
     assert "add_tag" in lead and "set_stage" in lead and "add_note" not in lead
     assert "add_note" in reactivation and "set_reminder_month" in reactivation
     assert "add_tag" not in render(settings)
+
+
+VOICE = "voice.md.j2"
+OTHER_TOOLS = {
+    "find_or_create_client",
+    "my_visits",
+    "get_quote",
+    "book_reconfirm_visit",
+    "close_lost",
+    "add_tag",
+    "set_stage",
+    "add_note",
+    "set_reminder_month",
+}
+
+
+def test_voice_states_only_the_fee_and_tune_up_price(settings: Settings) -> None:
+    reactivation = settings.reactivation.model_copy(update={"tune_up_price": 45})
+    changed = settings.model_copy(update={"diagnostic_fee": 123, "reactivation": reactivation})
+
+    assert set(MONEY.findall(render(changed, VOICE))) == {"$123", "$45"}
+
+
+def test_voice_names_only_its_own_tools(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert {name for name in VOICE_TOOLS | OTHER_TOOLS if name in text} == VOICE_TOOLS
+
+
+def test_voice_gas_ends_the_booking_for_the_call(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert settings.voice_safety_message in text
+    assert settings.safety_message not in text  # it promises an alert nobody sends
+    assert "book nothing for the rest of the call" in text
+
+
+def test_voice_never_promises_a_message_and_ends_with_the_demo_line(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert "Never offer or promise a text, email or any message after the call." in text
+    closing = "This demo was built by David. Want one for your business? Text him."
+    assert closing in text
+    assert "{{contact" not in text and "$json" not in text
+    assert CALL_ID in text and NOW in text
+
+
+def test_voice_confirms_the_address_before_booking_and_thanks_the_caller(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert "repeat the street and ZIP back and wait for a yes" in text
+    assert "Read back the day, the time, the street and the ZIP" in text
+    assert "Thank you for calling Summit Air." in text

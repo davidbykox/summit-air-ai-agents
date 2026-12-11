@@ -10,7 +10,7 @@ Both demos passed and are complete.
 
 ### Unit tests
 
-741 tests, no network: Jobber and GHL are replaced with `httpx.MockTransport` and fakes, and the
+778 tests, no network: Jobber and GHL are replaced with `httpx.MockTransport` and fakes, and the
 tests set the clock themselves.
 
 ```bash
@@ -18,7 +18,7 @@ uv sync --locked
 make test
 ```
 
-They cover slot arithmetic across clock changes, signing, retries after a lost reply, races
+They cover the phone line too: it lists only five tools, makes clients without an email, refuses a spoken ZIP as "out of area", clears old bookings, shows only safe fields on the public calendar, and enforces the per-number and daily call limits. They also cover slot arithmetic across clock changes, signing, retries after a lost reply, races
 between two bookings, skip rules, the send cap and log redaction. CI runs the same command
 ([ci.yml](../.github/workflows/ci.yml)).
 

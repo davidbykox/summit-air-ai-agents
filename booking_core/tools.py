@@ -20,6 +20,11 @@ from booking_core.results import Outcome, audited, fail, ok
 from booking_core.settings import Settings, VisitType
 from booking_core.store import Store
 
+# The phone line's tools: no email, no quotes, no past-visit lookups.
+VOICE_TOOLS = frozenset(
+    {"check_service_area", "find_or_create_caller", "find_open_times", "book_visit", "book_estimate"}
+)
+
 
 class Tools:
     def __init__(
@@ -48,6 +53,15 @@ class Tools:
             self.my_visits,
             self.book_reconfirm_visit,
             self.close_lost,
+        )
+
+    def voice(self) -> tuple[Callable, ...]:
+        return (
+            self.check_service_area,
+            self.find_or_create_caller,
+            self.find_open_times,
+            self.book_visit,
+            self.book_estimate,
         )
 
     async def reject(self, tool: str, lead_id: str, fields: list[str]) -> dict[str, object]:
@@ -86,6 +100,15 @@ class Tools:
         and property_id. Never creates duplicates. Leave email out if there is none."""
         return await self.clients.find_or_create(
             lead_id, first_name, last_name, phone, email, street, zip
+        )
+
+    async def find_or_create_caller(
+        self, lead_id: str, first_name: str, last_name: str, phone: str, street: str, zip: str
+    ) -> dict[str, object]:
+        """Call once you have the caller's name, phone and address, before booking. Returns
+        client_id and property_id. Never creates duplicates."""
+        return await self.clients.find_or_create(
+            lead_id, first_name, last_name, phone, None, street, zip
         )
 
     async def find_open_times(
@@ -171,10 +194,12 @@ class BookingServer(MCPServer):
     """The SDK checks arguments before a tool runs. This audits and answers those
     refusals too, without the SDK's message, which repeats the values sent."""
 
-    def __init__(self, tools: Tools, extra: tuple[Callable, ...] = ()) -> None:
+    def __init__(
+        self, tools: Tools, extra: tuple[Callable, ...] = (), voice: bool = False
+    ) -> None:
         super().__init__("summit-booking")
         self.tools = tools
-        for tool in (*tools.all(), *extra):
+        for tool in (*(tools.voice() if voice else tools.all()), *extra):
             self.add_tool(tool)
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
