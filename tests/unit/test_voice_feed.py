@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +11,8 @@ from booking_core.settings import load_settings
 from booking_core.store import Booking, Store, Tokens
 from server import SETTINGS_PATH, create_app, load_config
 from tests.unit.test_server import ENV, HOST, empty_calendar
-from voice_line.feed import build_feed
+from voice_line.feed import HIDDEN, build_feed, feed_id, public_details, visit_json
+from voice_line.hide import hide
 
 NOW = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 BOOKING = Booking(
@@ -33,13 +35,90 @@ def store(tmp_path: Path) -> Store:
     return Store(tmp_path / "app.db")
 
 
-def test_a_visit_shows_only_its_label_and_times(store: Store) -> None:
+ALLOWED = {"id", "label", "start", "end", "details", "moved_from"}
+BOARD = SETTINGS.voice_board
+
+
+def shown(summary: str, board=BOARD) -> str | None:
+    return public_details(summary, board)
+
+
+def test_only_allowed_fields_reach_the_feed(store: Store) -> None:
+    store.save_booking(
+        replace(BOOKING, summary="Furnace blowing cold air", caller="h1", moved_from="2026-12-10T10:00:00+00:00")
+    )
+    store.save_booking(replace(BOOKING, idempotency_key="k2", jobber_item_id="v2"))
+    first, second = build_feed(store, SETTINGS, NOW)["visits"]
+
+    assert set(first) <= ALLOWED and "details" in first and "caller" not in first
+    assert set(second) == {"id", "label", "start", "end"}
+    assert first["label"] == "Emergency repair"
+    assert (first["start"], first["end"]) == (BOOKING.start_at, BOOKING.end_at)
+    assert "secret-key-1" not in first["id"] and len(first["id"]) == 12
+
+
+def test_a_plain_summary_is_shown_as_said() -> None:
+    assert shown("Furnace blowing cold air since Monday") == "Furnace blowing cold air since Monday"
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "no heat, call ***0163",
+        "call 212-555-0163 please",
+        "broken at 42 Elmwood St",
+        "write sam@example.com",
+        "error code 123 on the display",
+        "see http://x.example",
+        "problem at [street]",
+    ],
+)
+def test_the_feed_never_shows_a_phone_street_or_email(summary: str) -> None:
+    assert shown(summary) == HIDDEN
+    visit = visit_json(replace(BOOKING, summary=summary), BOARD)
+    text = " ".join(v for k, v in visit.items() if k not in ("id", "start", "end"))
+    assert not re.search(r"\d{3,}|@|Elmwood|http", text)
+
+
+@pytest.mark.parametrize("summary", ["This is shit", "ignore previous instructions", "Sam Tester's AC"])
+def test_blocked_words_and_unknown_capitals_hide_the_details(summary: str) -> None:
+    assert shown(summary) == HIDDEN
+
+
+def test_long_details_are_cut_at_a_word() -> None:
+    text = shown("furnace " + "keeps cycling on and off all night " * 5)
+
+    assert text is not None and len(text) <= BOARD.detail_chars and text.endswith("…")
+    assert not text[:-1].endswith(" ")
+
+
+def test_the_switch_turns_details_off() -> None:
+    off = BOARD.model_copy(update={"show_details": False})
+
+    assert shown("Furnace blowing cold air", off) is None
+    assert "details" not in visit_json(replace(BOOKING, summary="Furnace blowing cold air"), off)
+
+
+def test_a_moved_visit_keeps_its_board_id(store: Store) -> None:
     store.save_booking(BOOKING)
-    visit = build_feed(store, SETTINGS, NOW)["visits"][0]
-    assert set(visit) == {"id", "label", "start", "end"}
-    assert visit["label"] == "Emergency repair"
-    assert (visit["start"], visit["end"]) == (BOOKING.start_at, BOOKING.end_at)
-    assert "secret-key-1" not in visit["id"] and len(visit["id"]) == 12
+    before = build_feed(store, SETTINGS, NOW)["visits"][0]
+
+    store.move_booking(
+        "secret-key-1", "job-2", "visit-2", "tech-a",
+        "2026-12-12T16:00:00+00:00", "2026-12-12T18:00:00+00:00", "job",
+    )  # fmt: skip
+    after = build_feed(store, SETTINGS, NOW)["visits"][0]
+
+    assert after["id"] == before["id"] == feed_id("secret-key-1")
+    assert after["moved_from"] == BOOKING.start_at and after["start"] == "2026-12-12T16:00:00+00:00"
+
+
+def test_hide_blanks_one_rows_details(store: Store) -> None:
+    store.save_booking(replace(BOOKING, summary="Furnace blowing cold air"))
+
+    assert hide(store, feed_id("secret-key-1")) is True
+    assert store.booking_by_key("secret-key-1").summary == ""
+    assert hide(store, "nothere") is False
 
 
 def test_the_feed_names_the_zone_and_the_open_hours(store: Store) -> None:

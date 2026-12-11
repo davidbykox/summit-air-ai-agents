@@ -55,10 +55,58 @@ def test_old_calls_are_closed_in_jobber_then_forgotten(wire, store: Store) -> No
 
     summary = asyncio.run(clear_old_calls(jobber.client, store, NOW))
 
-    assert summary == "cleared 1 bookings"
+    assert summary == "cleared 1 bookings, 0 moved leftovers"
     assert [sent["variables"]["id"] for sent in jobber.sent] == ["job-old", "client-old"]
     assert store.booking_by_key("k-old") is None
     assert store.booking_by_key("k-new") == NEW
+
+
+def queue_stale(store: Store) -> None:
+    with store.db:
+        store.db.execute("INSERT INTO stale_items VALUES ('job-stale', 'job')")
+        store.db.execute("INSERT INTO stale_items VALUES ('req-stale', 'assessment')")
+
+
+def test_the_clear_run_closes_leftovers_from_moves(wire, store: Store) -> None:
+    queue_stale(store)
+    jobber = wire(CLOSED, {"requestArchive": {"userErrors": []}}, CLOSED, ARCHIVED)
+
+    summary = asyncio.run(clear_old_calls(jobber.client, store, NOW))
+
+    assert summary == "cleared 1 bookings, 2 moved leftovers"
+    assert [sent["variables"]["id"] for sent in jobber.sent][:2] == ["job-stale", "req-stale"]
+    assert store.stale_items() == []
+
+
+def test_a_refused_leftover_is_forgotten_not_retried_forever(wire, store: Store) -> None:
+    queue_stale(store)
+    refusal = {"jobClose": {"userErrors": [{"message": "closed", "path": ["jobId"]}]}}
+    jobber = wire(refusal, {"requestArchive": {"userErrors": []}}, CLOSED, ARCHIVED)
+
+    asyncio.run(clear_old_calls(jobber.client, store, NOW))
+
+    assert store.stale_items() == []
+
+
+def test_jobber_down_keeps_the_leftovers_for_the_next_run(tmp_path: Path, store: Store) -> None:
+    queue_stale(store)
+    keeper = Store(tmp_path / "tokens.db")
+    keeper.save_tokens(Tokens("access", "refresh", 4_000_000_000))
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    jobber = JobberClient(
+        httpx.AsyncClient(transport=httpx.MockTransport(down)),
+        keeper,
+        App("client-id", "client-secret"),
+        "2026-09-25",
+    )
+
+    with pytest.raises(JobberUnavailable):
+        asyncio.run(clear_old_calls(jobber, store, NOW))
+
+    assert len(store.stale_items()) == 2
 
 
 def test_jobber_down_keeps_the_rows_for_the_next_run(tmp_path: Path, store: Store) -> None:

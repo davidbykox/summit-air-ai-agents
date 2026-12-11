@@ -4,7 +4,7 @@ import json
 import threading
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -12,6 +12,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from booking_core.results import Outcome, audited, ok
+from booking_core.settings import load_settings
+from booking_core.slots import Slot, sign
 from booking_core.store import CampaignContact, Store, Tokens
 from booking_core.tools import VOICE_TOOLS
 from reactivation.ghl import FIELDS
@@ -94,10 +96,24 @@ def call(client: TestClient, tool: str, **arguments: object) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
-def test_the_voice_line_lists_only_the_five_booking_tools(voice: TestClient) -> None:
+def test_the_voice_line_lists_only_the_six_booking_tools(voice: TestClient) -> None:
     names = {tool["name"] for tool in rpc(voice, "tools/list", {})["tools"]}
 
     assert names == VOICE_TOOLS
+
+
+def test_moving_through_the_voice_line_needs_a_booking_of_this_caller(
+    voice: TestClient, sent: list[httpx.Request]
+) -> None:
+    settings = load_settings(Path(__file__).parents[2] / "settings.yaml")
+    start = datetime.now(settings.tz) + timedelta(days=2)
+    slot = Slot(start, start + timedelta(minutes=90), settings.staff.techs[0], "repair")
+    slot_id = sign(slot, "call-1", bytes.fromhex(ENV["SLOT_SIGNING_KEY"]), datetime.now(UTC), settings)
+
+    reply = call(voice, "reschedule_visit", lead_id="call-1", slot_id=slot_id)
+
+    assert reply["error"] == "CANNOT_MOVE"
+    assert not any(b"mutation" in request.content for request in sent)
 
 
 def test_voice_clients_are_made_without_email(tmp_path: Path) -> None:

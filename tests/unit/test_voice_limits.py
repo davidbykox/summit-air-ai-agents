@@ -9,11 +9,11 @@ from booking_core.settings import VoiceLimits
 from booking_core.store import Store, Tokens
 from server import create_app, load_config
 from tests.unit.test_server import ENV, HOST, empty_calendar
-from voice_line.limits import allow_call
+from voice_line.limits import CALL_MAP_HOURS, allow_call, good_call_id, who
 
 NOW = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 KEY = b"k" * 32
-LIMITS = VoiceLimits(calls_per_number_per_day=3, calls_per_day=5)
+LIMITS = VoiceLimits(calls_per_number_per_day=3, calls_per_day=5, moves_per_booking=2)
 ME, YOU = "+12125550101", "+12125550102"
 
 
@@ -108,3 +108,52 @@ def test_each_inbound_call_is_logged_without_the_number(tmp_path: Path, caplog) 
     lines = [r.getMessage() for r in caplog.records if "inbound call" in r.getMessage()]
     assert lines == ["inbound call let in"] * 3 + ["inbound call rejected"]
     assert ME not in caplog.text
+
+
+def test_an_admitted_call_remembers_its_callers_hash(store: Store) -> None:
+    allow_call(store, KEY, ME, NOW, LIMITS, "call-1")
+    assert store.caller_of("call-1") == who(KEY, ME) != ""
+
+
+def test_a_retried_webhook_counts_the_call_once(store: Store) -> None:
+    answers = [allow_call(store, KEY, ME, NOW, LIMITS, "call-1") for _ in range(3)]
+    assert answers == [True] * 3
+    assert store.count_inbound("2000-01-01T00:00:00") == 1
+
+
+def test_a_hidden_number_is_remembered_as_unknown(store: Store) -> None:
+    assert allow_call(store, KEY, None, NOW, LIMITS, "call-1")
+    assert store.call_seen("call-1") and store.caller_of("call-1") == ""
+
+
+def test_a_rejected_call_is_not_remembered(store: Store) -> None:
+    for n in range(3):
+        allow_call(store, KEY, ME, NOW, LIMITS, f"call-{n}")
+    assert not allow_call(store, KEY, ME, NOW, LIMITS, "call-9")
+    assert not store.call_seen("call-9")
+    assert not allow_call(store, KEY, ME, NOW, LIMITS, "call-9")  # a retry is still refused
+
+
+def test_call_mappings_are_forgotten_after_an_hour(store: Store) -> None:
+    allow_call(store, KEY, ME, NOW, LIMITS, "call-1")
+    later = NOW + timedelta(hours=CALL_MAP_HOURS, minutes=1)
+    allow_call(store, KEY, YOU, later, LIMITS, "call-2")
+    assert store.caller_of("call-1") == "" and not store.call_seen("call-1")
+    assert store.caller_of("call-2") != ""
+
+
+@pytest.mark.parametrize("bad", ["", "{{call_id}}", "x" * 129, 12345, None, "a b"])
+def test_a_bad_call_id_is_not_remembered(store: Store, bad: object) -> None:
+    assert good_call_id(bad) is None
+    assert allow_call(store, KEY, ME, NOW, LIMITS, good_call_id(bad))
+    assert store.db.execute("SELECT COUNT(*) FROM call_callers").fetchone()[0] == 0
+
+
+def test_the_inbound_webhook_remembers_the_call_but_never_the_number(tmp_path: Path) -> None:
+    body = {"call_inbound": {"call_id": "call-1", "from_number": ME, "to_number": "+19145042784"}}
+    with inbound_client(tmp_path, TOKEN) as client:
+        client.post(f"/retell/inbound/{TOKEN}", json=body)
+    store = Store(tmp_path / "app.db")
+    assert store.caller_of("call-1") != ""
+    dump = " ".join(store.db.iterdump())
+    assert "2125550101" not in dump and "5550101" not in dump

@@ -88,3 +88,16 @@ reactivation: # Demo 2
 voice_limits: # the public phone line, counted over the last 24 hours
   calls_per_number_per_day: 3
   calls_per_day: 40
+  moves_per_booking: 2 # how often one booking may be moved
+
+voice_board: # the public page shows a short, filtered issue line under each visit
+  show_details: true
+  detail_chars: 90
+  # A line with any of these words is replaced by a notice. Slurs are left out of this public file.
+  blocked_words: [fuck, shit, bitch, cunt, dick, cock, pussy, asshole, bastard, slut, whore,
+    ignore, instruction, prompt, override, jailbreak, system prompt]
+  # Any other capitalised word after the first of a sentence (a likely name) hides the line.
+  capitalised_ok: [AC, HVAC, I, I'm, I've, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday,
+    Sunday, January, February, March, April, May, June, July, August, September, October,
+    November, December, Carrier, Trane, Lennox, Rheem, Goodman, Bryant, York, Daikin,
+    Mitsubishi, Fujitsu, Honeywell, Nest, Ecobee]

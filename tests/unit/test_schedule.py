@@ -241,3 +241,29 @@ def test_upcoming_keeps_only_items_at_the_customers_properties(wire) -> None:
     found = asyncio.run(calendar.upcoming(["home-1"], START, END))
 
     assert [(visit.start, visit.kind) for visit in found] == [(START, "visit"), (START, "estimate")]
+
+
+def test_removing_a_job_closes_it_and_destroys_its_visits(wire) -> None:
+    calendar, sent = schedule(wire, {"jobClose": {"userErrors": []}})
+
+    asyncio.run(calendar.remove("job", "parent-1"))
+
+    assert "jobClose" in sent[0]["query"] and "DESTROY_ALL" in sent[0]["query"]
+    assert sent[0]["variables"] == {"id": "parent-1"}
+
+
+def test_removing_an_estimate_archives_its_request(wire) -> None:
+    calendar, sent = schedule(wire, {"requestArchive": {"userErrors": []}})
+
+    asyncio.run(calendar.remove("assessment", "parent-1"))
+
+    assert "requestArchive" in sent[0]["query"]
+    assert sent[0]["variables"] == {"id": "parent-1"}
+
+
+def test_a_refused_removal_raises(wire) -> None:
+    refusal = {"jobClose": {"userErrors": [{"message": "already closed", "path": ["jobId"]}]}}
+    calendar, _ = schedule(wire, refusal)
+
+    with pytest.raises(JobberError):
+        asyncio.run(calendar.remove("job", "parent-1"))

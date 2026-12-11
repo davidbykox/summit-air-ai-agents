@@ -37,7 +37,7 @@ from scripts.demo_state import demo_start
 from scripts.ghl import Ghl
 from voice_line.clear import clear_old_calls
 from voice_line.feed import FEED_PATH, build_feed
-from voice_line.limits import allow_call
+from voice_line.limits import allow_call, good_call_id
 
 SETTINGS_PATH = Path(__file__).parent / "settings.yaml"
 PAGES_ORIGIN = "https://davidbykox.github.io"
@@ -60,7 +60,7 @@ class Config:
     demo_state_path: Path = DEMO_STATE_PATH
     # GHL token and location, set only when this server runs the hourly release.
     release_ghl: tuple[str, str] | None = field(default=None, repr=False)
-    # The public phone line: five booking tools, no email, nothing that messages customers.
+    # The public phone line: six booking tools, no email, nothing that messages customers.
     voice_line: bool = False
     # The same pair, set only when this server answers n8n.
     bridge_ghl: tuple[str, str] | None = field(default=None, repr=False)
@@ -176,13 +176,19 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
                 try:
                     body = await request.json()
                     # Retell nests the call under "call_inbound"; a flat body is read too.
-                    number = body.get("call_inbound", body)["from_number"]
+                    call = body.get("call_inbound", body)
+                    number, call_id = call["from_number"], good_call_id(call.get("call_id"))
                 except (ValueError, KeyError, TypeError, AttributeError):
-                    number = None  # a body we can't read is let through, never blocked
+                    number, call_id = None, None  # a body we can't read is let through
                 if not isinstance(number, str):
                     number = None
                 allowed = allow_call(
-                    store, config.slot_key, number, datetime.now(UTC), settings.voice_limits
+                    store,
+                    config.slot_key,
+                    number,
+                    datetime.now(UTC),
+                    settings.voice_limits,
+                    call_id,
                 )
                 logging.getLogger(__name__).info("inbound call %s", "let in" if allowed else "rejected")
                 return JSONResponse({"call_inbound": {} if allowed else {"reject": True}})

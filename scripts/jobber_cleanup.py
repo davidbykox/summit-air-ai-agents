@@ -5,18 +5,9 @@ Operations confirmed against the API schema, version 2026-09-25: see docs/apis.m
 from collections.abc import Sequence
 
 from booking_core.jobber import JobberClient, JobberError, JobberUnavailable
+from booking_core.schedule import ARCHIVE_REQUEST, CLOSE_JOB
 from booking_core.store import Booking
 
-CLOSE_JOB = """
-mutation CloseJob($id: EncodedId!) {
-  jobClose(jobId: $id, input: { modifyIncompleteVisitsBy: DESTROY_ALL }) {
-    userErrors { message path }
-  }
-}"""
-ARCHIVE_REQUEST = """
-mutation ArchiveRequest($id: EncodedId!) {
-  requestArchive(requestId: $id) { userErrors { message path } }
-}"""
 ARCHIVE_CLIENT = """
 mutation ArchiveClient($id: EncodedId!) {
   clientArchive(clientId: $id) { userErrors { message path } }

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -11,7 +12,7 @@ from booking_core.clients import Property
 from booking_core.jobber import JobberUnavailable, JobberUserError
 from booking_core.settings import VisitType, load_settings
 from booking_core.slots import Busy, Slot, label, sign
-from booking_core.store import Store
+from booking_core.store import Booking, Store
 
 SETTINGS = load_settings(Path(__file__).parents[2] / "settings.yaml")
 NY = ZoneInfo("America/New_York")
@@ -39,6 +40,8 @@ class FakeSchedule:
         self.lose_reply = False
         self.refuse = False
         self.mismatch = 0  # creates that Jobber makes differently than asked
+        self.removed: list[tuple[str, str]] = []
+        self.refuse_removal = False
 
     async def busy(self, start: datetime, end: datetime) -> list[Busy]:
         found = [block for block in self.taken if block.start < end and start < block.end]
@@ -77,6 +80,17 @@ class FakeSchedule:
             self.lose_reply = False
             raise JobberUnavailable("timed out")
         return visit
+
+
+    async def remove(self, kind: str, parent_id: str) -> None:
+        if self.refuse_removal:
+            raise JobberUserError("already closed")
+        self.removed.append((kind, parent_id))
+        # Its visit leaves the calendar.
+        for _, _, visit in self.created:
+            if visit.parent_id == parent_id:
+                block = Busy(visit.staff_id, visit.start, visit.end)
+                self.taken = [b for b in self.taken if b != block]
 
 
 class Desk:
@@ -469,3 +483,36 @@ def test_a_reconfirm_slot_cannot_be_booked_as_a_plain_estimate(desk: Desk) -> No
     assert reply == {"ok": False, "error": "BAD_INPUT"}
     assert desk.schedule.created == []
 
+
+
+def saved(desk: Desk) -> Booking:
+    (booking,) = desk.store.demo_bookings()
+    return booking
+
+
+def test_a_booking_keeps_its_summary_without_phone_street_or_email(desk: Desk) -> None:
+    summary = "no heat, call 212-555-0163 at 1 Elm St, sam@example.com"
+    desk.book(desk.times()["slots"][0]["slot_id"], issue_summary=summary)
+
+    kept = saved(desk).summary
+    assert kept.startswith("no heat")
+    assert "Elm" not in kept and "sam@" not in kept
+    assert not re.search(r"\d{5,}", kept)
+
+
+def test_a_booking_keeps_its_property(desk: Desk) -> None:
+    desk.book(desk.times()["slots"][0]["slot_id"])
+
+    assert saved(desk).property_id == "home-A"
+
+
+def test_a_booking_keeps_the_callers_hash(desk: Desk) -> None:
+    desk.store.remember_call("lead-A", "h1", "2026-11-30T05:00:00", "2000-01-01T00:00:00")
+    desk.book(desk.times()["slots"][0]["slot_id"])
+    assert saved(desk).caller == "h1"
+
+
+def test_a_booking_without_a_call_mapping_has_no_caller(desk: Desk) -> None:
+    desk.book(desk.times()["slots"][0]["slot_id"])
+
+    assert saved(desk).caller == ""

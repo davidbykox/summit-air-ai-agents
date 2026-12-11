@@ -42,6 +42,8 @@ def settings() -> Settings:
         (lambda d: d["reactivation"].update(past_client_months=[24, 10]), "smaller number first"),
         (lambda d: d["reactivation"].update(touch_days=[0, 10, 4]), "increasing"),
         (lambda d: d["reactivation"].update(daily_cap=0), "daily_cap"),
+        (lambda d: d["voice_limits"].pop("moves_per_booking"), "moves_per_booking"),
+        (lambda d: d["voice_limits"].update(moves_per_booking=0), "moves_per_booking"),
     ],
 )
 def test_a_bad_value_fails_at_load(tmp_path: Path, edit: Callable, message: str) -> None:

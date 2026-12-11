@@ -74,7 +74,10 @@
   .shut { position: absolute; left: 0; right: 0; background: var(--closed); }
   .now { position: absolute; left: -4px; right: 0; border-top: 2px solid var(--glacier); z-index: 2; }
   .visit { position: absolute; left: .5rem; right: .75rem; background: var(--wash); border: 1px solid var(--ember); border-left-width: 5px; border-radius: 4px; padding: .3rem .6rem; font-size: .9rem; line-height: 1.3; z-index: 1; overflow: hidden; color: var(--ink); }
-  .visit b { display: block; }
+  .visit .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+  .visit .pill { background: var(--ink); color: #fff; font-size: .7rem; padding: 0 .4rem; border-radius: 999px; }
+  .note { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; font-size: .82rem; color: var(--text); overflow-wrap: anywhere; }
+  .ghost { position: absolute; left: .5rem; right: .75rem; border: 1px dashed var(--glacier); border-radius: 4px; background: transparent; z-index: 0; pointer-events: none; font-size: .75rem; padding: .2rem .6rem; color: var(--glacier); overflow: hidden; }
   .visit.fresh { animation: land 1.6s ease-out; }
   @keyframes land { 0% { background: var(--ember); transform: scale(.97); } 100% { background: var(--wash); transform: none; } }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem; z-index: 1; pointer-events: none; }
@@ -164,7 +167,7 @@ const FIRST = 8, LAST = 18, ROW = 56;
 const DOW = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 let feed = { timezone: "America/New_York", hours: {}, visits: [] };
-let seen = null;
+let starts = null; // id -> start, to see which visits moved
 let picked = null;
 
 function zoned(date) {
@@ -231,11 +234,36 @@ function draw(freshIds) {
   for (const [a, b] of [[FIRST * 60, o], [c, LAST * 60]]) {
     if (b > a) { const s = el("div", "shut"); s.style.top = y(a) + "px"; s.style.height = y(b) - y(a) + "px"; sheet.append(s); }
   }
-  for (const v of by[picked] || []) {
+  const todays = by[picked] || [];
+  for (const v of feed.visits) {
+    if (!v.moved_from) continue;
+    const from = zoned(new Date(v.moved_from));
+    if (from.day !== picked) continue;
+    const to = from.mins + (new Date(v.end) - new Date(v.start)) / 6e4;
+    if (todays.some((o) => o.from < to && from.mins < o.to)) continue;
+    const g = el("div", "ghost", "Moved from here");
+    g.style.top = y(from.mins) + 1 + "px";
+    g.style.height = Math.max(y(to) - y(from.mins) - 2, 22) + "px";
+    sheet.append(g);
+  }
+  for (const v of todays) {
     const box = el("div", "visit" + (freshIds.includes(v.id) ? " fresh" : ""));
+    const height = Math.max(y(v.to) - y(v.from) - 2, 30);
     box.style.top = y(v.from) + 1 + "px";
-    box.style.height = Math.max(y(v.to) - y(v.from) - 2, 30) + "px";
-    box.append(el("b", "", v.label), el("span", "", `${clock(v.from)} to ${clock(v.to)}`));
+    box.style.height = height + "px";
+    const top = el("div", "top");
+    top.append(el("b", "", v.label), el("span", "", `${clock(v.from)} to ${clock(v.to)}`));
+    if (v.moved_from) top.append(el("span", "pill", "Moved"));
+    box.append(top);
+    if (v.details) {
+      const lines = Math.max(0, Math.floor((height - 28) / 16));
+      if (lines > 0) {
+        const note = el("p", "note", v.details);
+        note.title = v.details;
+        note.style.webkitLineClamp = note.style.lineClamp = String(lines);
+        box.append(note);
+      } else box.title = v.details;
+    }
     sheet.append(box);
   }
   const nowZ = zoned(new Date());
@@ -256,9 +284,10 @@ async function refresh() {
     if (!r.ok) throw new Error(r.status);
     feed = await r.json();
     document.getElementById("zone").textContent = "All times " + new Intl.DateTimeFormat("en-US", { timeZone: feed.timezone, timeZoneName: "short" }).format().split(" ").pop();
-    const ids = feed.visits.map((v) => v.id);
-    const fresh = seen ? ids.filter((i) => !seen.has(i)) : [];
-    seen = new Set(ids);
+    const was = starts;
+    starts = new Map(feed.visits.map((v) => [v.id, v.start]));
+    // New ids, and known ids whose start changed (a moved visit).
+    const fresh = was ? feed.visits.filter((v) => !was.has(v.id) || was.get(v.id) !== v.start).map((v) => v.id) : [];
     if (fresh.length) picked = zoned(new Date(feed.visits.find((v) => v.id === fresh[0]).start)).day;
     draw(fresh);
   } catch {
