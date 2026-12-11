@@ -3,9 +3,11 @@
 import asyncio
 import logging
 import os
+import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -13,10 +15,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, PlainTextResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 
-from booking_core.auth import LOG_PATH, Credentials, RequireAuth
+from booking_core.auth import LOG_PATH, OPEN_PATHS, Credentials, RequireAuth
 from booking_core.booking import Bookings
 from booking_core.clients import Clients
 from booking_core.directory import JobberDirectory
@@ -33,11 +35,17 @@ from n8n_edition.actions import Actions
 from reactivation.release import hourly, run_once, summary
 from scripts.demo_state import demo_start
 from scripts.ghl import Ghl
+from voice_line.clear import clear_old_calls
+from voice_line.feed import FEED_PATH, build_feed
+from voice_line.limits import allow_call
 
 SETTINGS_PATH = Path(__file__).parent / "settings.yaml"
+PAGES_ORIGIN = "https://davidbykox.github.io"
 # Written by `make reset`; absent outside a demo.
 DEMO_STATE_PATH = SETTINGS_PATH.with_name("settings.local.yaml")
 MIN_SECRET_CHARS = 32
+MIN_INBOUND_TOKEN_CHARS = 20
+INBOUND_PATH = "/retell/inbound/"
 JOBBER_TIMEOUT = 30
 
 
@@ -52,8 +60,12 @@ class Config:
     demo_state_path: Path = DEMO_STATE_PATH
     # GHL token and location, set only when this server runs the hourly release.
     release_ghl: tuple[str, str] | None = field(default=None, repr=False)
+    # The public phone line: five booking tools, no email, nothing that messages customers.
+    voice_line: bool = False
     # The same pair, set only when this server answers n8n.
     bridge_ghl: tuple[str, str] | None = field(default=None, repr=False)
+    # The secret in the address Retell calls for each inbound call; empty = no call limits.
+    inbound_token: str = field(default="", repr=False)
 
 
 def required(env: Mapping[str, str], name: str) -> str:
@@ -76,6 +88,21 @@ def load_config(env: Mapping[str, str]) -> Config:
         slot_key = b""
     if len(slot_key) < MIN_KEY_BYTES:
         raise ValueError(f"SLOT_SIGNING_KEY needs {MIN_KEY_BYTES} random bytes written as hex")
+    voice_line = env.get("VOICE_LINE") == "1"
+    if voice_line and "1" in (env.get("RELEASE_HOURLY"), env.get("N8N_BRIDGE")):
+        message = "VOICE_LINE cannot run with RELEASE_HOURLY or N8N_BRIDGE: both message customers"
+        raise ValueError(message)
+
+    inbound_token = env.get("VOICE_INBOUND_TOKEN", "").strip()
+    if inbound_token and not (
+        voice_line
+        and len(inbound_token) >= MIN_INBOUND_TOKEN_CHARS
+        and re.fullmatch(r"[A-Za-z0-9_-]+", inbound_token)
+    ):
+        raise ValueError(
+            f"VOICE_INBOUND_TOKEN needs VOICE_LINE=1 and {MIN_INBOUND_TOKEN_CHARS}+ letters, digits, - or _"
+        )
+
     def ghl_pair(flag: str) -> tuple[str, str] | None:
         if env.get(flag) != "1":
             return None
@@ -90,6 +117,8 @@ def load_config(env: Mapping[str, str]) -> Config:
         db_path=env.get("DB_PATH") or "app.db",
         release_ghl=ghl_pair("RELEASE_HOURLY"),
         bridge_ghl=ghl_pair("N8N_BRIDGE"),
+        voice_line=voice_line,
+        inbound_token=inbound_token,
     )
 
 
@@ -127,12 +156,44 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
         store,
         settings,
     )
+    feed_routes: list[Route] = []
+    inbound_path = INBOUND_PATH + config.inbound_token
+    if config.voice_line:
+
+        async def calendar(request: Request) -> JSONResponse:
+            return JSONResponse(
+                build_feed(store, settings, datetime.now(UTC)),
+                headers={
+                    "Access-Control-Allow-Origin": PAGES_ORIGIN,
+                    "Cache-Control": "no-store",
+                },
+            )
+
+        feed_routes.append(Route(FEED_PATH, calendar))
+        if config.inbound_token:
+
+            async def inbound(request: Request) -> JSONResponse:
+                try:
+                    body = await request.json()
+                    # Retell nests the call under "call_inbound"; a flat body is read too.
+                    number = body.get("call_inbound", body)["from_number"]
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    number = None  # a body we can't read is let through, never blocked
+                if not isinstance(number, str):
+                    number = None
+                allowed = allow_call(
+                    store, config.slot_key, number, datetime.now(UTC), settings.voice_limits
+                )
+                logging.getLogger(__name__).info("inbound call %s", "let in" if allowed else "rejected")
+                return JSONResponse({"call_inbound": {} if allowed else {"reject": True}})
+
+            feed_routes.append(Route(inbound_path, inbound, methods=["POST"]))
     n8n_routes, n8n_tools = [], ()
     if config.bridge_ghl:
         ghl_for_n8n = Ghl(http, *config.bridge_ghl)
         n8n_routes = bridge.routes(ghl_for_n8n, store, settings)
         n8n_tools = Actions(ghl_for_n8n, store).all()
-    mcp = BookingServer(tools, n8n_tools)
+    mcp = BookingServer(tools, n8n_tools, voice=config.voice_line)
     mcp_app = mcp.streamable_http_app(
         stateless_http=True, transport_security=transport_security(config.public_host)
     )
@@ -143,7 +204,7 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         async with http, mcp.session_manager.run():
-            release = None
+            loops: list[asyncio.Task[None]] = []
             if config.release_ghl:
                 # In this process, so only one holds Jobber's rotating refresh token.
                 ghl = Ghl(http, *config.release_ghl)
@@ -151,14 +212,21 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
                 async def run() -> str:
                     return summary(*await run_once(jobber, ghl, store, settings))
 
-                release = asyncio.create_task(hourly(run))
+                loops.append(asyncio.create_task(hourly(run)))
+            if config.voice_line:
+
+                async def clear() -> str:
+                    return await clear_old_calls(jobber, store, datetime.now(UTC))
+
+                loops.append(asyncio.create_task(hourly(clear, name="clear calls")))
             try:
                 yield
             finally:
-                if release:
-                    release.cancel()
+                for loop in loops:
+                    loop.cancel()
                     with suppress(asyncio.CancelledError):
-                        await release
+                        await loop
+                if loops:
                     # A token refresh outlives the cancel: let it save before http closes.
                     async with jobber.token_lock:
                         pass
@@ -166,11 +234,20 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
     return Starlette(
         routes=[
             Route("/healthz", healthz),
+            *feed_routes,
             Route(LOG_PATH, audit_page),
             *n8n_routes,
             Mount("/", app=mcp_app),  # "/" must stay last
         ],
-        middleware=[Middleware(RequireAuth, credentials=config.credentials)],
+        middleware=[
+            Middleware(
+                RequireAuth,
+                credentials=config.credentials,
+                open_paths=OPEN_PATHS
+                | ({FEED_PATH} if config.voice_line else set())
+                | ({inbound_path} if config.inbound_token else set()),
+            )
+        ],
         lifespan=lifespan,
     )
 

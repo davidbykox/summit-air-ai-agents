@@ -15,6 +15,9 @@ from booking_core.settings import Settings, Weekday, load_settings
 HERE = Path(__file__).parent
 SETTINGS_PATH = HERE.parent / "settings.yaml"
 LEAD = "system.md.j2"
+# The voice platform (Retell) fills these in itself, so they stay as written here.
+CALL_ID = "{{call_id}}"
+NOW = "{{current_time}}"
 Host = Literal["ghl", "n8n"]
 # How each host writes "this contact's <name>" for itself to fill in.
 FIELD = {"ghl": "{{{{contact.{}}}}}", "n8n": "{{{{ $json.contact.{} }}}}"}
@@ -69,6 +72,9 @@ def render(settings: Settings, template: str = LEAD, host: Host = "ghl") -> str:
         fee=settings.diagnostic_fee,
         fee_waived=settings.fee_waived_if_repair,
         safety_message=settings.safety_message,
+        voice_safety_message=settings.voice_safety_message,
+        call_id=CALL_ID,
+        now=NOW,
         reactivation=settings.reactivation,
     )
     if host == "ghl":

@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 
 from booking_core.results import Outcome, audited, ok
 from booking_core.store import CampaignContact, Store, Tokens
+from booking_core.tools import VOICE_TOOLS
 from reactivation.ghl import FIELDS
 from scripts.demo_state import DemoState, save_demo_state
 from server import Config, create_app, load_config
@@ -62,6 +63,23 @@ def client(tmp_path: Path, sent: list[httpx.Request]) -> Iterator[TestClient]:
         yield test_client
 
 
+def voice_client(tmp_path: Path, handler) -> Iterator[TestClient]:
+    config = load_config(ENV | {"VOICE_LINE": "1", "DB_PATH": str(tmp_path / "app.db")})
+    Store(config.db_path).save_tokens(Tokens("access", "refresh", 4_000_000_000))
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with TestClient(create_app(config, http), base_url=f"https://{HOST}") as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def voice(tmp_path: Path, sent: list[httpx.Request]) -> Iterator[TestClient]:
+    def jobber(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return empty_calendar(request)
+
+    yield from voice_client(tmp_path, jobber)
+
+
 def rpc(client: TestClient, method: str, params: dict) -> dict:
     request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     response = client.post("/mcp", json=request, headers=MCP_HEADERS | BEARER)
@@ -74,6 +92,75 @@ def call(client: TestClient, tool: str, **arguments: object) -> dict:
     result = rpc(client, "tools/call", {"name": tool, "arguments": arguments})
     assert not result.get("isError"), result
     return json.loads(result["content"][0]["text"])
+
+
+def test_the_voice_line_lists_only_the_five_booking_tools(voice: TestClient) -> None:
+    names = {tool["name"] for tool in rpc(voice, "tools/list", {})["tools"]}
+
+    assert names == VOICE_TOOLS
+
+
+def test_voice_clients_are_made_without_email(tmp_path: Path) -> None:
+    bodies: list[dict] = []
+    node = {
+        "id": "c1",
+        "isArchived": False,
+        "phones": [{"number": "+12125550100"}],
+        "emails": [],
+        "clientProperties": {
+            "nodes": [{"id": "p1", "address": {"street": "42 Elmwood", "postalCode": "10001"}}],
+            "pageInfo": {"hasNextPage": False},
+        },
+    }
+
+    def jobber(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "clientCreate" in body["query"]:
+            return httpx.Response(
+                200, json={"data": {"clientCreate": {"client": node, "userErrors": []}}}
+            )
+        page = {"endCursor": None, "hasNextPage": False}
+        return httpx.Response(200, json={"data": {"clients": {"nodes": [], "pageInfo": page}}})
+
+    for voice_app in voice_client(tmp_path, jobber):
+        reply = call(
+            voice_app,
+            "find_or_create_caller",
+            lead_id="call-1",
+            first_name="Sam",
+            last_name="Tester",
+            phone="212-555-0100",
+            street="42 Elmwood",
+            zip="10001",
+        )
+
+    assert reply["ok"]
+    create = next(b for b in bodies if "clientCreate" in b["query"])
+    assert create["variables"]["input"]["emails"] == []
+    assert not any("@" in json.dumps(b["variables"]) for b in bodies)
+
+
+@pytest.mark.parametrize("flag", ["RELEASE_HOURLY", "N8N_BRIDGE"])
+def test_the_voice_line_will_not_start_with_anything_that_messages(flag: str) -> None:
+    env = ENV | {"VOICE_LINE": "1", flag: "1", "GHL_API_TOKEN": "t", "GHL_LOCATION_ID": "l"}
+
+    with pytest.raises(ValueError, match="VOICE_LINE"):
+        load_config(env)
+
+
+@pytest.mark.parametrize("lead_id", ["", "{{call.id}}", "{call_id}", "{{system__call_id}}"])
+def test_a_template_lead_id_is_refused(voice: TestClient, lead_id: str) -> None:
+    reply = call(voice, "find_open_times", lead_id=lead_id, visit_type="repair", zip="10001")
+
+    assert reply["error"] == "BAD_INPUT"
+
+
+@pytest.mark.parametrize("zip_text", ["1 0 0 0 1", "one zero zero zero one", "10 001"])
+def test_a_spoken_zip_is_never_out_of_area(voice: TestClient, zip_text: str) -> None:
+    reply = call(voice, "check_service_area", lead_id="call-1", zip=zip_text)
+
+    assert reply.get("in_area") is not False
 
 
 def test_healthz_is_open(client: TestClient) -> None:

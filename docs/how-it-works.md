@@ -34,6 +34,20 @@ flowchart TB
 For old quotes, a list is built from Jobber, a few contacts are started each day and GHL sends
 the emails. The product is what happens when the customer writes back.
 
+## The phone line
+
+The phone receptionist skips GoHighLevel. A voice platform answers the call and uses the same server through five of its tools, so every rule above still applies.
+
+```mermaid
+flowchart LR
+    P[Caller] --> V[Voice platform]
+    V <-->|five tools| S[This server]
+    S <-->|Jobber API| J[(Jobber)]
+    S -->|label and time only| B[Calendar on the demo page]
+```
+
+It has one extra rule: the server sends no text or email, so the booking is confirmed out loud only. [The full story, with screenshots](voice-receptionist.md).
+
 ## For developers
 
 | Part | Where | Job |

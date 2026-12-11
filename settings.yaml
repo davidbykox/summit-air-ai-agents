@@ -66,6 +66,10 @@ safety_message: >
   This could be dangerous. Please leave the house now and call your gas
   company or 911 from outside. We're alerting our on-call technician.
 
+voice_safety_message: >
+  This could be dangerous. Please leave the house now and call your gas
+  company or 911 from outside.
+
 slot_token_ttl_minutes: 15
 form_message_field: <ghl-field-id> # GHL field behind the form's "What's happening?"
 
@@ -80,3 +84,7 @@ reactivation: # Demo 2
   tune_up_price: 129 # placeholder
   financing_text: "0% financing on approved credit" # placeholder
   lost_reasons: [price, timing, competitor, already_done, other]
+
+voice_limits: # the public phone line, counted over the last 24 hours
+  calls_per_number_per_day: 3
+  calls_per_day: 40

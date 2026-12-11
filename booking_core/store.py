@@ -4,7 +4,7 @@ Audit text is redacted here, so no caller can forget to do it."""
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, astuple, dataclass, fields
 from datetime import date
 from pathlib import Path
@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS skip_log (
 
 -- The n8n edition: customer messages already answered, so one gets one reply.
 CREATE TABLE IF NOT EXISTS n8n_replies (message_id TEXT PRIMARY KEY, at TEXT NOT NULL);
+
+-- The phone line: calls let in, by a keyed hash of the caller's number ('' = hidden number).
+CREATE TABLE IF NOT EXISTS inbound_calls (
+  id INTEGER PRIMARY KEY, who TEXT NOT NULL, at TEXT NOT NULL);
 """
 # Columns added since Demo 1's database was made. Append only: never edit a line.
 ADDED_COLUMNS = (
@@ -169,6 +173,20 @@ class Store:
     def demo_bookings(self) -> list[Booking]:
         rows = self.db.execute(f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 ORDER BY id")
         return [Booking(*row) for row in rows]
+
+    def bookings_made_before(self, cutoff: str) -> list[Booking]:
+        """Demo bookings created before cutoff (UTC, "YYYY-MM-DD HH:MM:SS"), oldest first."""
+        rows = self.db.execute(
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 AND created_at < ? ORDER BY id",
+            (cutoff,),
+        )
+        return [Booking(*row) for row in rows]
+
+    def forget_bookings(self, keys: Sequence[str]) -> None:
+        with self.db:
+            self.db.executemany(
+                "DELETE FROM bookings WHERE idempotency_key = ?", [(key,) for key in keys]
+            )
 
     def clear_demo(self) -> None:
         """Empties what a demo run wrote. The Jobber tokens stay."""
@@ -361,3 +379,15 @@ class Store:
     def audit_rows(self, limit: int = 100) -> list[dict[str, object]]:
         rows = self.db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(row) for row in rows]
+
+    def count_inbound(self, since: str, who: str | None = None) -> int:
+        """Calls let in since `since` (UTC, "YYYY-MM-DDTHH:MM:SS"), all or from one caller."""
+        sql, args = "SELECT COUNT(*) FROM inbound_calls WHERE at > ?", [since]
+        if who is not None:
+            sql, args = sql + " AND who = ?", [*args, who]
+        return self.db.execute(sql, args).fetchone()[0]
+
+    def add_inbound(self, who: str, at: str, forget_before: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM inbound_calls WHERE at <= ?", (forget_before,))
+            self.db.execute("INSERT INTO inbound_calls (who, at) VALUES (?, ?)", (who, at))

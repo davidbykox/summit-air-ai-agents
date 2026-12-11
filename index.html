@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summit Air HVAC: call the AI receptionist</title>
+<meta name="description" content="A demo phone line answered by an AI receptionist that books into Jobber. Summit Air HVAC is not a real business.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,600;112,800&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #12304a; --glacier: #2f6f9f; --ice: #eef4f7; --ember: #e8892b; --text: #33475a;
+    --line: #c9d8e1; --closed: #e3ecf1; --wash: #fdf0e1;
+    --head: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 "Public Sans", system-ui, sans-serif; color: var(--text); background: var(--ice); overflow-x: hidden; }
+  a { color: var(--glacier); }
+  :focus-visible { outline: 3px solid var(--ember); outline-offset: 3px; }
+
+  .banner { background: var(--ink); color: #fff; text-align: center; padding: .55rem 1rem; font-size: .92rem; }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.5rem; }
+
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.25rem 0; }
+  .brand { display: flex; align-items: center; gap: .65rem; color: var(--ink); }
+  .brand svg { width: 2.4rem; height: 2.4rem; flex: none; }
+  .brand span { font: 800 1.15rem/1.05 var(--head); font-stretch: 112%; letter-spacing: -.01em; }
+  .brand small { display: block; font: 600 .78rem "Public Sans", sans-serif; letter-spacing: 0; color: var(--glacier); }
+  .hours { margin: 0; font-size: .9rem; text-align: right; }
+
+  .hero { position: relative; display: grid; gap: 2.5rem; padding: 2rem 0 3rem; }
+  @media (min-width: 52rem) { .hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 3rem; align-items: start; padding-top: 3rem; } }
+  .contours { position: absolute; right: -3rem; bottom: -1rem; width: 38rem; max-width: none; height: auto; z-index: 0; pointer-events: none; opacity: .45; }
+  .contours polygon { fill: none; stroke: var(--glacier); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+  .hero > div { position: relative; z-index: 1; }
+  h1 { font: 800 clamp(2.1rem, 5vw, 3.4rem)/1.04 var(--head); font-stretch: 112%; letter-spacing: -.025em; color: var(--ink); margin: 0 0 1.25rem; max-width: 15ch; }
+  .lead { font-size: 1.08rem; max-width: 34rem; margin: 0 0 1.5rem; }
+  .try { list-style: none; margin: 0; padding: 0; max-width: 34rem; border-left: 3px solid var(--ember); }
+  .try li { padding: .3rem 0 .3rem 1rem; }
+
+  .card { background: #fff; border: 2px solid var(--ink); border-radius: .5rem; box-shadow: 0 .25rem 0 var(--ink); padding: 1.75rem; }
+  .card h2 { font: 600 1.35rem/1.2 var(--head); font-stretch: 112%; color: var(--ink); margin: 0 0 .25rem; }
+  .card > p { margin: 0 0 1.25rem; font-size: .95rem; }
+  .call { display: block; text-decoration: none; background: var(--ink); color: #fff; border-radius: .35rem; padding: .9rem 1rem 1rem; text-align: center; }
+  .call span { display: block; font-size: .88rem; color: #bcd0de; }
+  .call strong { display: block; font: 800 clamp(1.8rem, 7vw, 2.4rem)/1.15 var(--head); font-stretch: 112%; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+  .call:hover { background: #1b4468; }
+  .fine { color: var(--text); font-size: .88rem; margin: .9rem 0 0; }
+
+  .safety { padding: 0 0 2rem; }
+  .safety p { margin: 0; padding: 1rem 1.25rem; background: var(--ink); color: #fff; border-radius: .5rem; border-left: .5rem solid var(--ember); }
+  .safety strong { color: var(--ember); }
+
+  .board { background: #fff; border: 2px solid var(--ink); border-radius: .5rem; box-shadow: 0 .25rem 0 var(--ink); overflow: hidden; margin-bottom: 2.5rem; }
+  .board-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; padding: 1rem 1.25rem .75rem; }
+  .board-head h2 { font: 800 1.4rem/1.2 var(--head); font-stretch: 112%; color: var(--ink); margin: 0; }
+  .board-head p { margin: 0; font-size: .9rem; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .day { font: inherit; background: none; border: 0; border-right: 1px solid var(--line); padding: .6rem .1rem; cursor: pointer; color: var(--ink); text-align: center; }
+  .day:last-child { border-right: 0; }
+  .day small { display: block; font-size: .78rem; color: var(--text); }
+  .day b { display: block; font: 800 1.25rem/1.2 var(--head); }
+  .day i { display: inline-block; min-width: 1.4rem; font-style: normal; font-size: .75rem; border-radius: 99px; background: var(--closed); color: var(--text); padding: 0 .4rem; margin-top: .15rem; }
+  .day[aria-selected="true"] { background: var(--ink); color: #fff; }
+  .day[aria-selected="true"] small { color: #bcd0de; }
+  .day[aria-selected="true"] i { background: #1b4468; color: #fff; }
+  .day i.has { background: var(--ember); color: var(--ink); font-weight: 600; }
+
+  .grid { position: relative; height: 0; }
+  .sheet { position: relative; margin: 0 0 0 3.6rem; border-left: 1px solid var(--line); }
+  .hour { position: absolute; left: -3.6rem; width: 3.1rem; text-align: right; font-size: .75rem; transform: translateY(-.55em); font-variant-numeric: tabular-nums; }
+  .rule { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+  .shut { position: absolute; left: 0; right: 0; background: var(--closed); }
+  .now { position: absolute; left: -4px; right: 0; border-top: 2px solid var(--glacier); z-index: 2; }
+  .visit { position: absolute; left: .5rem; right: .75rem; background: var(--wash); border: 1px solid var(--ember); border-left-width: 5px; border-radius: 4px; padding: .3rem .6rem; font-size: .9rem; line-height: 1.3; z-index: 1; overflow: hidden; color: var(--ink); }
+  .visit b { display: block; }
+  .visit.fresh { animation: land 1.6s ease-out; }
+  @keyframes land { 0% { background: var(--ember); transform: scale(.97); } 100% { background: var(--wash); transform: none; } }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem; z-index: 1; pointer-events: none; }
+  .empty span { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .9rem; }
+  .board-foot { padding: .75rem 1.25rem; font-size: .85rem; border-top: 1px solid var(--line); }
+
+  footer { padding: 0 0 3rem; font-size: .92rem; }
+  footer ul { padding-left: 1.1rem; margin: .4rem 0 1rem; }
+  @media (prefers-reduced-motion: no-preference) {
+    .contours polygon { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.6s ease-out forwards; }
+    .contours polygon:nth-child(2) { animation-delay: .15s; }
+    .contours polygon:nth-child(3) { animation-delay: .3s; }
+    .contours polygon:nth-child(4) { animation-delay: .45s; }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+  }
+  @media (prefers-reduced-motion: reduce) { .visit.fresh { outline: 3px solid var(--ember); } }
+</style>
+</head>
+<body>
+<div class="banner">Demo company: Summit Air HVAC is not a real business.</div>
+
+<div class="wrap">
+  <header class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,6 6,56 32,56" fill="#2f6f9f"/><polygon points="32,6 58,56 32,56" fill="#e8892b"/></svg>
+      <span>Summit Air<small>Heating and cooling</small></span>
+    </div>
+    <p class="hours"><strong>Mon–Fri</strong> 8 am–6 pm<br><strong>Sat</strong> 9 am–1 pm</p>
+  </header>
+
+  <main>
+    <section class="hero">
+      <svg class="contours" viewBox="-30 -50 124 110" aria-hidden="true">
+        <polygon pathLength="1" points="32,-5.8 65.8,54 -1.8,54"/>
+        <polygon pathLength="1" points="32,-19.6 73.6,54 -9.6,54"/>
+        <polygon pathLength="1" points="32,-33.4 81.4,54 -17.4,54"/>
+        <polygon pathLength="1" points="32,-47.2 89.2,54 -25.2,54"/>
+      </svg>
+      <div>
+        <h1>Call us. Watch your visit land on the board.</h1>
+        <p class="lead">An AI receptionist answers, finds a real open time in Jobber and books it. Your visit shows up below within seconds. The call may be recorded, and no text or email is sent: the booking is read back out loud.</p>
+        <ul class="try">
+          <li>“My AC stopped working.” Give the ZIP 10001.</li>
+          <li>“Can you do Tuesday after 3?”</li>
+          <li>Give a ZIP outside the area, like 90210.</li>
+          <li>“I smell gas.”</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Call the demo line</h2>
+        <p>Answered any time, day or night.</p>
+        <a class="call" href="tel:+19145042784"><span>Tap to call</span><strong>(914) 504-2784</strong></a>
+        <p class="fine">Use any name and a made-up street. Calls end after 5 minutes.</p>
+      </div>
+    </section>
+
+    <section class="safety" aria-label="Safety">
+      <p><strong>Smell gas or think there's a carbon monoxide leak?</strong> Leave the building and call 911 or your gas utility. The demo line will tell you the same and will not book.</p>
+    </section>
+
+    <section class="board" aria-labelledby="board-title">
+      <div class="board-head">
+        <h2 id="board-title">Dispatch board</h2>
+        <p id="zone">Eastern Time</p>
+      </div>
+      <div class="days" id="days" role="tablist" aria-label="Day of the week"></div>
+      <div class="grid" id="grid" role="tabpanel" aria-live="polite"></div>
+      <div class="board-foot" id="foot">Visits booked by demo calls appear here and clear after 24 hours. Names and addresses are never shown.</div>
+    </section>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="https://github.com/davidbykox/summit-air-ai-agents">The code and write-ups on GitHub</a></li>
+      <li><a href="https://github.com/davidbykox/summit-air-ai-agents/blob/main/docs/demo1-lead-booking.md">Case study: lead booking</a></li>
+      <li><a href="https://github.com/davidbykox/summit-air-ai-agents/blob/main/docs/demo2-reactivation.md">Case study: revenue reactivation</a></li>
+    </ul>
+    This demo was built by David. Want one for your business? <a href="https://www.upwork.com/freelancers/davidbykovsky">Message me on Upwork</a>.
+  </footer>
+</div>
+
+<script>
+"use strict";
+// Set to the server's public calendar address when it exists. Empty shows an empty board.
+const FEED = "https://summit-booking.fly.dev/calendar.json";
+const FIRST = 8, LAST = 18, ROW = 56;
+const DOW = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+let feed = { timezone: "America/New_York", hours: {}, visits: [] };
+let seen = null;
+let picked = null;
+
+function zoned(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: feed.timezone, hourCycle: "h23", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short",
+  }).formatToParts(date).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, mins: +p.hour * 60 + +p.minute, dow: p.weekday.toLowerCase().slice(0, 3) };
+}
+
+function week() {
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() + i * 864e5);
+    const z = zoned(d);
+    out.push({ ...z, date: d });
+  }
+  return out;
+}
+
+const clock = (m) => { const h = Math.floor(m / 60); return `${((h + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+const hhmm = (s) => +s.slice(0, 2) * 60 + +s.slice(3);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+
+function visitsByDay() {
+  const map = {};
+  for (const v of feed.visits) {
+    const s = zoned(new Date(v.start)), e = zoned(new Date(v.end));
+    (map[s.day] ||= []).push({ ...v, from: s.mins, to: e.day === s.day ? e.mins : LAST * 60 });
+  }
+  return map;
+}
+
+function draw(freshIds) {
+  const days = week(), by = visitsByDay();
+  if (!picked || !days.some((d) => d.day === picked)) picked = days[0].day;
+  const bar = document.getElementById("days");
+  bar.replaceChildren();
+  for (const d of days) {
+    const n = (by[d.day] || []).length;
+    const b = el("button", "day");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(d.day === picked));
+    b.append(el("small", "", d.date.toLocaleDateString("en-US", { timeZone: feed.timezone, weekday: "short" })),
+      el("b", "", String(+d.day.slice(8))), el("i", n ? "has" : "", `${n} ${n === 1 ? "visit" : "visits"}`));
+    b.onclick = () => { picked = d.day; draw([]); };
+    bar.append(b);
+  }
+  const today = days.find((d) => d.day === picked);
+  const grid = document.getElementById("grid");
+  grid.style.height = (LAST - FIRST) * ROW + 24 + "px";
+  grid.replaceChildren();
+  const sheet = el("div", "sheet");
+  sheet.style.height = (LAST - FIRST) * ROW + "px";
+  sheet.style.top = "12px";
+  const y = (m) => ((m - FIRST * 60) / 60) * ROW;
+  for (let h = FIRST; h <= LAST; h++) {
+    const r = el("div", "rule"); r.style.top = y(h * 60) + "px";
+    const t = el("div", "hour", clock(h * 60).replace(":00", "")); t.style.top = y(h * 60) + "px";
+    sheet.append(r, t);
+  }
+  const open = feed.hours[today.dow];
+  const [o, c] = open ? [hhmm(open[0]), hhmm(open[1])] : [FIRST * 60, FIRST * 60];
+  for (const [a, b] of [[FIRST * 60, o], [c, LAST * 60]]) {
+    if (b > a) { const s = el("div", "shut"); s.style.top = y(a) + "px"; s.style.height = y(b) - y(a) + "px"; sheet.append(s); }
+  }
+  for (const v of by[picked] || []) {
+    const box = el("div", "visit" + (freshIds.includes(v.id) ? " fresh" : ""));
+    box.style.top = y(v.from) + 1 + "px";
+    box.style.height = Math.max(y(v.to) - y(v.from) - 2, 30) + "px";
+    box.append(el("b", "", v.label), el("span", "", `${clock(v.from)} to ${clock(v.to)}`));
+    sheet.append(box);
+  }
+  const nowZ = zoned(new Date());
+  if (nowZ.day === picked && nowZ.mins >= FIRST * 60 && nowZ.mins <= LAST * 60) {
+    const l = el("div", "now"); l.style.top = y(nowZ.mins) + "px"; sheet.append(l);
+  }
+  if (!(by[picked] || []).length) {
+    const e = el("div", "empty"); e.append(el("span", "", "No visits this day. Call the line and book one."));
+    sheet.append(e);
+  }
+  grid.append(sheet);
+}
+
+async function refresh() {
+  if (!FEED) return draw([]);
+  try {
+    const r = await fetch(FEED, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    feed = await r.json();
+    document.getElementById("zone").textContent = "All times " + new Intl.DateTimeFormat("en-US", { timeZone: feed.timezone, timeZoneName: "short" }).format().split(" ").pop();
+    const ids = feed.visits.map((v) => v.id);
+    const fresh = seen ? ids.filter((i) => !seen.has(i)) : [];
+    seen = new Set(ids);
+    if (fresh.length) picked = zoned(new Date(feed.visits.find((v) => v.id === fresh[0]).start)).day;
+    draw(fresh);
+  } catch {
+    document.getElementById("foot").textContent = "The board could not load. The phone line still works.";
+  }
+}
+
+draw([]);
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
