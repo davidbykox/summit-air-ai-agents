@@ -22,7 +22,14 @@ from booking_core.store import Store
 
 # The phone line's tools: no email, no quotes, no past-visit lookups.
 VOICE_TOOLS = frozenset(
-    {"check_service_area", "find_or_create_caller", "find_open_times", "book_visit", "book_estimate"}
+    {
+        "check_service_area",
+        "find_or_create_caller",
+        "find_open_times",
+        "book_visit",
+        "book_estimate",
+        "reschedule_visit",
+    }
 )
 
 
@@ -62,6 +69,7 @@ class Tools:
             self.find_open_times,
             self.book_visit,
             self.book_estimate,
+            self.reschedule_visit,
         )
 
     async def reject(self, tool: str, lead_id: str, fields: list[str]) -> dict[str, object]:
@@ -140,6 +148,13 @@ class Tools:
             lead_id, client_id, property_id, slot_id, issue_summary
         )
 
+    async def reschedule_visit(self, lead_id: str, slot_id: str) -> dict[str, object]:
+        """Move the caller's booked visit to a time they picked: one booked in this call, or in
+        an earlier call from the same phone number. slot_id comes from find_open_times with the
+        same visit_type, copied exactly. Say it is moved only when ok is true, from was to the
+        label returned. On SLOT_TAKEN offer the returned alternatives. On CANNOT_MOVE say you
+        cannot change it by phone. Never call for gas smell or carbon monoxide."""
+        return await self.bookings.reschedule_visit(lead_id, slot_id)
 
     async def get_quote(self, lead_id: str, quote_id: str | None = None) -> dict[str, object]:
         """Read the customer's quote before talking about it. Returns its line items, total,

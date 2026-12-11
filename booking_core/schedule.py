@@ -51,6 +51,17 @@ mutation CreateRequest($input: RequestCreateInput!) {{
   }}
 }}"""
 
+CLOSE_JOB = """
+mutation CloseJob($id: EncodedId!) {
+  jobClose(jobId: $id, input: { modifyIncompleteVisitsBy: DESTROY_ALL }) {
+    userErrors { message path }
+  }
+}"""
+ARCHIVE_REQUEST = """
+mutation ArchiveRequest($id: EncodedId!) {
+  requestArchive(requestId: $id) { userErrors { message path } }
+}"""
+
 
 def title(visit_type: str) -> str:
     return visit_type.replace("_", "-").capitalize()
@@ -217,3 +228,8 @@ class JobberSchedule:
         made = await self.jobber.gql(CREATE_REQUEST, {"input": details})
         created = made["requestCreate"]["request"]
         return created["id"], created["assessment"]
+
+    async def remove(self, kind: Kind, parent_id: str) -> None:
+        """Closes a job with its visits, or archives a request (its assessment stays)."""
+        mutation = CLOSE_JOB if kind == "job" else ARCHIVE_REQUEST
+        await self.jobber.gql(mutation, {"id": parent_id})

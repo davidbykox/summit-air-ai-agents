@@ -19,6 +19,7 @@ ErrorCode = Literal[
     "SAFETY_BLOCK",
     "QUOTE_CLOSED",
     "BAD_INPUT",
+    "CANNOT_MOVE",
     "UPSTREAM_DOWN",
 ]
 

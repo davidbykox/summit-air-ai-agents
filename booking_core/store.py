@@ -53,12 +53,28 @@ CREATE TABLE IF NOT EXISTS n8n_replies (message_id TEXT PRIMARY KEY, at TEXT NOT
 -- The phone line: calls let in, by a keyed hash of the caller's number ('' = hidden number).
 CREATE TABLE IF NOT EXISTS inbound_calls (
   id INTEGER PRIMARY KEY, who TEXT NOT NULL, at TEXT NOT NULL);
+
+-- A move started and not yet confirmed, so a lost reply can be found again.
+CREATE TABLE IF NOT EXISTS pending_moves (
+  idempotency_key TEXT PRIMARY KEY, start_at TEXT NOT NULL, staff_id TEXT NOT NULL);
+
+-- Jobber parents a move replaced and could not remove yet; the clear run removes them.
+CREATE TABLE IF NOT EXISTS stale_items (parent_id TEXT PRIMARY KEY, kind TEXT NOT NULL);
+
+-- Which caller (keyed hash, '' = hidden number) each call came from, for a short while.
+CREATE TABLE IF NOT EXISTS call_callers (
+  call_id TEXT PRIMARY KEY, who TEXT NOT NULL, at TEXT NOT NULL);
 """
 # Columns added since Demo 1's database was made. Append only: never edit a line.
 ADDED_COLUMNS = (
     ("bookings", "source", "TEXT NOT NULL DEFAULT 'lead'"),  # or "reactivation"
     ("bookings", "quote_id", "TEXT NOT NULL DEFAULT ''"),  # of a reconfirm visit
     ("pending_bookings", "quote_id", "TEXT NOT NULL DEFAULT ''"),
+    ("bookings", "summary", "TEXT NOT NULL DEFAULT ''"),  # scrubbed issue, for the public board
+    ("bookings", "property_id", "TEXT NOT NULL DEFAULT ''"),
+    ("bookings", "moved_from", "TEXT NOT NULL DEFAULT ''"),  # UTC start before the last move
+    ("bookings", "moves", "INTEGER NOT NULL DEFAULT 0"),
+    ("bookings", "caller", "TEXT NOT NULL DEFAULT ''"),  # keyed hash of the number; '' = unknown
 )
 PROVIDER = "jobber"
 
@@ -84,6 +100,11 @@ class Booking:
     end_at: str
     source: str = "lead"
     quote_id: str = ""
+    summary: str = ""
+    property_id: str = ""
+    moved_from: str = ""
+    moves: int = 0
+    caller: str = ""
 
 
 @dataclass(frozen=True)
@@ -187,6 +208,49 @@ class Store:
             self.db.executemany(
                 "DELETE FROM bookings WHERE idempotency_key = ?", [(key,) for key in keys]
             )
+
+    def booking_to_move(
+        self, lead_id: str, caller: str, visit_type: str, after: str
+    ) -> Booking | None:
+        """The newest demo booking of this type starting after `after` (UTC ISO) that is
+        this caller's, or was made in this call."""
+        row = self.db.execute(
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 AND visit_type = ?"
+            " AND start_at > ? AND ((? != '' AND caller = ?) OR lead_id = ?)"
+            " ORDER BY id DESC LIMIT 1",
+            (visit_type, after, caller, caller, lead_id),
+        ).fetchone()
+        return Booking(*row) if row else None
+
+    def move_booking(
+        self,
+        key: str,
+        parent_id: str,
+        item_id: str,
+        staff_id: str,
+        start_at: str,
+        end_at: str,
+        kind: str,
+    ) -> Booking:
+        """One transaction: the row takes the new visit, the old parent is queued for removal."""
+        with self.db:
+            old = self.db.execute(
+                "SELECT jobber_parent_id FROM bookings WHERE idempotency_key = ?", (key,)
+            ).fetchone()
+            self.db.execute(
+                "UPDATE bookings SET moved_from = start_at, moves = moves + 1,"
+                " jobber_parent_id = ?, jobber_item_id = ?, staff_id = ?, start_at = ?,"
+                " end_at = ? WHERE idempotency_key = ?",
+                (parent_id, item_id, staff_id, start_at, end_at, key),
+            )
+            if old and old[0] != parent_id:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO stale_items VALUES (?, ?)",
+                    (old[0], kind),  # a move keeps the visit type, so the kind
+                )
+        moved = self.booking_by_key(key)
+        assert moved is not None
+        return moved
 
     def clear_demo(self) -> None:
         """Empties what a demo run wrote. The Jobber tokens stay."""
@@ -391,3 +455,42 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM inbound_calls WHERE at <= ?", (forget_before,))
             self.db.execute("INSERT INTO inbound_calls (who, at) VALUES (?, ?)", (who, at))
+
+    def save_move(self, key: str, start_at: str, staff_id: str) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO pending_moves VALUES (?, ?, ?)", (key, start_at, staff_id))
+
+    def pending_move(self, key: str) -> tuple[str, str] | None:
+        row = self.db.execute(
+            "SELECT start_at, staff_id FROM pending_moves WHERE idempotency_key = ?", (key,)
+        ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def clear_move(self, key: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM pending_moves WHERE idempotency_key = ?", (key,))
+
+    def stale_items(self) -> list[tuple[str, str]]:
+        rows = self.db.execute("SELECT parent_id, kind FROM stale_items ORDER BY rowid")
+        return [(row[0], row[1]) for row in rows]
+
+    def forget_stale(self, parent_id: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM stale_items WHERE parent_id = ?", (parent_id,))
+
+    def hide_summary(self, key: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE bookings SET summary = '' WHERE idempotency_key = ?", (key,))
+
+    def remember_call(self, call_id: str, who: str, at: str, forget_before: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM call_callers WHERE at <= ?", (forget_before,))
+            self.db.execute("INSERT OR IGNORE INTO call_callers VALUES (?, ?, ?)", (call_id, who, at))
+
+    def call_seen(self, call_id: str) -> bool:
+        row = self.db.execute("SELECT 1 FROM call_callers WHERE call_id = ?", (call_id,))
+        return row.fetchone() is not None
+
+    def caller_of(self, call_id: str) -> str:
+        row = self.db.execute("SELECT who FROM call_callers WHERE call_id = ?", (call_id,)).fetchone()
+        return row[0] if row else ""

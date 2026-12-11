@@ -52,6 +52,9 @@ def test_a_demo_1_database_gains_the_new_columns_and_keeps_its_rows(tmp_path: Pa
     store = Store(tmp_path / "app.db")  # a second start changes nothing
 
     assert store.booking_by_key("key-1") == BOOKING  # source "lead", no quote
+    assert (BOOKING.summary, BOOKING.caller, BOOKING.moves) == ("", "", 0)
+    columns = {row["name"] for row in store.db.execute("PRAGMA table_info(bookings)")}
+    assert {"summary", "property_id", "moved_from", "moves", "caller"} <= columns
 
 
 def test_a_quote_id_is_not_mistaken_for_a_phone_number(store: Store) -> None:
@@ -258,3 +261,47 @@ def test_only_bookings_older_than_the_cutoff_are_listed(store: Store) -> None:
     assert store.bookings_made_before("2099-01-01 00:00:00") == [newer]
 
 
+
+
+def test_moving_a_booking_keeps_its_key_and_queues_the_old_parent(store: Store) -> None:
+    store.save_booking(BOOKING)
+
+    moved = store.move_booking(
+        "key-1", "job-2", "visit-2", "tech-b", "2026-12-02T15:00:00+00:00",
+        "2026-12-02T16:30:00+00:00", "job",
+    )  # fmt: skip
+
+    assert store.booking_by_key("key-1") == moved
+    assert (moved.jobber_parent_id, moved.jobber_item_id, moved.staff_id) == (
+        "job-2", "visit-2", "tech-b",
+    )  # fmt: skip
+    assert moved.start_at == "2026-12-02T15:00:00+00:00"
+    assert moved.moved_from == BOOKING.start_at
+    assert moved.moves == 1
+    assert store.stale_items() == [("job-1", "job")]
+
+
+def test_only_this_callers_upcoming_booking_is_found_to_move(store: Store) -> None:
+    def add(key: str, **changes: object) -> None:
+        store.save_booking(
+            replace(BOOKING, idempotency_key=key, jobber_item_id=key, **changes)  # type: ignore[arg-type]
+        )
+
+    now = "2026-11-30T00:00:00+00:00"
+    add("other", caller="h2", lead_id="call-9")
+    add("past", caller="h1", start_at="2026-11-01T15:00:00+00:00")
+    add("tune", caller="h1", visit_type="tune_up")
+    add("unknown-other-lead", caller="", lead_id="call-9")
+    assert store.booking_to_move("call-1", "h1", "repair", now) is None
+
+    add("same-lead", caller="", lead_id="call-1")
+    found = store.booking_to_move("call-1", "h1", "repair", now)
+    assert found is not None and found.idempotency_key == "same-lead"
+
+    add("mine-old", caller="h1")
+    add("mine-new", caller="h1")
+    found = store.booking_to_move("call-2", "h1", "repair", now)
+    assert found is not None and found.idempotency_key == "mine-new"
+    # An unknown number never matches the blank hash of other rows.
+    found = store.booking_to_move("call-1", "", "repair", now)
+    assert found is not None and found.idempotency_key == "same-lead"

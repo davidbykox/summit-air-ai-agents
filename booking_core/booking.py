@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -13,6 +14,7 @@ from booking_core.clients import Property
 from booking_core.jobber import JobberError
 from booking_core.lookup import Upcoming
 from booking_core.quotes import QuoteBook, lead_quote
+from booking_core.redact import scrub
 from booking_core.results import Outcome, audited, fail, ok
 from booking_core.safety import find_hazard
 from booking_core.settings import Settings, VisitType
@@ -33,6 +35,7 @@ from booking_core.slots import (
 )
 from booking_core.store import Attempt, Booking, Store
 
+log = logging.getLogger("summit")
 Kind = Literal["job", "assessment"]
 # Starts the notes of every visit made here, so a retry can recognise its own.
 BOOKED_MARK = "Booked by AI assistant"
@@ -82,6 +85,10 @@ class Schedule(Protocol):
 
     async def create(self, kind: Kind, request: NewVisit) -> Visit:
         """Raises VisitMismatch if the person or time differ from the request."""
+        ...
+
+    async def remove(self, kind: Kind, parent_id: str) -> None:
+        """Closes a job or archives a request, taking its visit off the calendar."""
         ...
 
 
@@ -176,6 +183,10 @@ class Bookings:
         }
         work = self.book(kind, lead_id, client_id, property_id, slot_id, issue_summary, args)
         return await audited(self.store, tool, lead_id, args, work)
+
+    async def reschedule_visit(self, lead_id: str, slot_id: str) -> dict[str, object]:
+        work = self.move(lead_id, slot_id)
+        return await audited(self.store, "reschedule_visit", lead_id, {"slot_id": slot_id}, work)
 
     def search_start(self, now: datetime) -> datetime:
         floor = self.search_from()
@@ -284,6 +295,7 @@ class Bookings:
             if home is None or home.client_id != client_id:
                 return fail("BAD_INPUT", "the property does not belong to this client")
             audit_args["street"] = home.street  # so the log can strip it from the summary
+            summary = scrub(issue_summary.strip(), (home.street,))  # what the board may show
             if normalize_zip(home.zip_code) not in self.settings.service_zips:
                 return fail("OUT_OF_AREA", f"the property's ZIP {home.zip_code} is not served")
 
@@ -302,6 +314,8 @@ class Bookings:
                         earlier.visit_type,
                         visit,
                         earlier.quote_id,
+                        summary,
+                        earlier.property_id,
                     )
                     self.store.clear_attempt(lead_id, kind)
                     # Another quote's visit is now recorded, but answers nothing here.
@@ -315,7 +329,15 @@ class Bookings:
                     if problem := self.unfit(visit, slot.visit_type):
                         return fail("UPSTREAM_DOWN", problem)
                     booked = known or self.record(
-                        key, lead_id, client_id, kind, slot.visit_type, visit, wanted
+                        key,
+                        lead_id,
+                        client_id,
+                        kind,
+                        slot.visit_type,
+                        visit,
+                        wanted,
+                        summary,
+                        property_id,
                     )
                     return self.confirmed(booked, "found the visit already in Jobber")
 
@@ -348,9 +370,102 @@ class Bookings:
             except VisitMismatch as error:
                 self.store.flag(lead_id, kind, str(error))
                 raise
-            booked = self.record(key, lead_id, client_id, kind, slot.visit_type, visit, wanted)
+            booked = self.record(
+                key, lead_id, client_id, kind, slot.visit_type, visit, wanted, summary, property_id
+            )
             self.store.clear_attempt(lead_id, kind)
         return self.confirmed(booked, "booked")
+
+    async def move(self, lead_id: str, slot_id: str) -> Outcome:
+        """Moves the caller's newest upcoming visit of the slot's type to the slot. The new
+        visit is made before the old one is removed, so a failure never leaves none."""
+        now = self.clock()
+        try:
+            slot, expired = verify(slot_id, lead_id, self.key, now, self.settings), False
+        except SlotExpired as error:
+            slot, expired = error.slot, True  # a retry of a move that already happened
+        except BadSlot as error:
+            return fail("BAD_INPUT", str(error))
+        if slot.visit_type == "reconfirm":
+            return fail("BAD_INPUT", "reconfirm visits cannot be moved")
+        rules = self.settings.visit_types[slot.visit_type]
+        kind: Kind = rules.jobber
+        new_start = slot.start.astimezone(UTC).isoformat()
+
+        async with self.locks[rules.staff]:
+            after = now.astimezone(UTC).replace(microsecond=0).isoformat()
+            caller = self.store.caller_of(lead_id)
+            row = self.store.booking_to_move(lead_id, caller, slot.visit_type, after)
+            if row is None:
+                return fail("CANNOT_MOVE", f"no upcoming {slot.visit_type} visit for this caller")
+            old_start = datetime.fromisoformat(row.start_at)
+            was = label(old_start.astimezone(self.settings.tz))
+            if self.store.flag_reason(row.lead_id, kind) or self.store.flag_reason(lead_id, kind):
+                return fail("UPSTREAM_DOWN", "a visit for this caller needs checking first")
+            if (row.start_at, row.staff_id) == (new_start, slot.staff_id):
+                left = row.moved_from or row.start_at
+                was_then = label(datetime.fromisoformat(left).astimezone(self.settings.tz))
+                return self.confirmed(row, "already moved", was=was_then)
+            if pending := self.store.pending_move(row.idempotency_key):
+                start = datetime.fromisoformat(pending[0])
+                if visit := await self.schedule.find_visit(row.property_id, start, kind):
+                    if problem := self.unfit(visit, row.visit_type):
+                        return fail("UPSTREAM_DOWN", problem)
+                    return await self.finish_move(row, visit, kind, was)
+                self.store.clear_move(row.idempotency_key)  # that create never happened
+            soon = now + timedelta(minutes=self.settings.min_lead_minutes)
+            if (
+                not row.property_id
+                or row.moves >= self.settings.voice_limits.moves_per_booking
+                or old_start <= soon
+            ):
+                return fail("CANNOT_MOVE", "this visit cannot be changed any more")
+            if expired or slot.start <= now:
+                return fail("SLOT_EXPIRED", f"the offer of {label(slot.start)} is too old")
+
+            day = slot.start.astimezone(self.settings.tz).date()
+            start = self.search_start(now)
+            busy = list(await self.schedule.busy(*self.search_range(start, day)))
+            leaving = Busy(row.staff_id, old_start, datetime.fromisoformat(row.end_at))
+            if leaving in busy:
+                busy.remove(leaving)  # the time being left is free for the new visit
+            if not is_free(slot, busy, self.settings):
+                others = nearest(open_slots(start, slot.visit_type, busy, self.settings), slot.start, 2)
+                return fail(
+                    "SLOT_TAKEN",
+                    f"{label(slot.start)} was taken after it was offered",
+                    alternatives=self.offers(others, lead_id, now),
+                )
+
+            self.store.save_move(row.idempotency_key, new_start, slot.staff_id)
+            notes = f"{BOOKED_MARK}. Moved from {was}. Issue: {row.summary}"
+            try:
+                visit = await self.schedule.create(
+                    kind, NewVisit(row.jobber_client_id, row.property_id, slot, notes)
+                )
+            except VisitMismatch as error:
+                self.store.flag(row.lead_id, kind, str(error))
+                raise
+            return await self.finish_move(row, visit, kind, was)
+
+    async def finish_move(self, row: Booking, visit: Visit, kind: Kind, was: str) -> Outcome:
+        moved = self.store.move_booking(
+            row.idempotency_key,
+            visit.parent_id,
+            visit.item_id,
+            visit.staff_id,
+            visit.start.astimezone(UTC).isoformat(),
+            visit.end.astimezone(UTC).isoformat(),
+            kind,
+        )
+        self.store.clear_move(row.idempotency_key)
+        try:
+            await self.schedule.remove(kind, row.jobber_parent_id)
+            self.store.forget_stale(row.jobber_parent_id)
+        except JobberError as error:
+            # Still queued: the hourly clear run removes it.
+            log.warning("old %s %s not removed yet: %s", kind, row.jobber_parent_id, error)
+        return self.confirmed(moved, "moved", was=was)
 
     def unfit(self, visit: Visit, visit_type: str) -> str | None:
         """Why a visit found in Jobber cannot be confirmed to the lead, if it cannot."""
@@ -368,6 +483,8 @@ class Bookings:
         visit_type: str,
         visit: Visit,
         quote_id: str,
+        summary: str = "",
+        property_id: str = "",
     ) -> Booking:
         booking = Booking(
             idempotency_key=key,
@@ -382,11 +499,14 @@ class Bookings:
             end_at=visit.end.astimezone(UTC).isoformat(),
             source="reactivation" if self.store.lead_clients(lead_id) else "lead",
             quote_id=quote_id,
+            summary=summary,
+            property_id=property_id,
+            caller=self.store.caller_of(lead_id),  # '' on GHL and other lines
         )
         self.store.save_booking(booking)
         return booking
 
-    def confirmed(self, booking: Booking, how: str) -> Outcome:
+    def confirmed(self, booking: Booking, how: str, **extra: object) -> Outcome:
         parent, item = ID_NAMES[booking.kind]
         start = datetime.fromisoformat(booking.start_at).astimezone(self.settings.tz)
         return ok(
@@ -394,4 +514,5 @@ class Bookings:
             **{parent: booking.jobber_parent_id, item: booking.jobber_item_id},
             start=start.isoformat(),
             label=label(start),
+            **extra,
         )

@@ -121,6 +121,14 @@ class Reactivation(Strict):
 class VoiceLimits(Strict):
     calls_per_number_per_day: Positive
     calls_per_day: Positive
+    moves_per_booking: Positive
+
+
+class VoiceBoard(Strict):
+    show_details: bool  # false hides every issue line on the public board
+    detail_chars: Positive
+    blocked_words: tuple[Text, ...]  # matched like hazard terms: whole words, common endings
+    capitalised_ok: tuple[Text, ...]  # the only capitalised words allowed mid-sentence
 
 
 class Settings(Strict):
@@ -145,6 +153,7 @@ class Settings(Strict):
     slot_token_ttl_minutes: Positive
     reactivation: Reactivation
     voice_limits: VoiceLimits
+    voice_board: VoiceBoard
 
     @model_validator(mode="after")
     def check_rules_agree(self) -> Self:

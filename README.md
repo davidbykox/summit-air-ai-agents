@@ -33,7 +33,7 @@ All three are built and tested.
 ![The dispatch board with a booked emergency repair](docs/images/voice-page-board.jpg)
 
 **What you would need:** Jobber, and a voice platform for the phone line (this demo uses Retell AI). The lead and reactivation demos use GoHighLevel instead, by website form, website chat and email.
-The phone line sends no texts or emails and does not move or cancel visits. The pictures marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
+The phone line sends no texts or emails and can move a visit you booked, from the same phone number; it does not cancel. The pictures marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
 
 I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 
@@ -74,7 +74,7 @@ I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 ## For developers
 
 Python 3.12, an [MCP](https://modelcontextprotocol.io/) server over HTTP, Jobber's GraphQL API,
-GoHighLevel's AI agents and workflows, SQLite. 778 unit tests, none of which touch the network.
+GoHighLevel's AI agents and workflows, SQLite. 842 unit tests, none of which touch the network.
 
 ```bash
 uv sync --locked

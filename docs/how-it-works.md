@@ -36,12 +36,12 @@ the emails. The product is what happens when the customer writes back.
 
 ## The phone line
 
-The phone receptionist skips GoHighLevel. A voice platform answers the call and uses the same server through five of its tools, so every rule above still applies.
+The phone receptionist skips GoHighLevel. A voice platform answers the call and uses the same server through six of its tools, so every rule above still applies.
 
 ```mermaid
 flowchart LR
     P[Caller] --> V[Voice platform]
-    V <-->|five tools| S[This server]
+    V <-->|six tools| S[This server]
     S <-->|Jobber API| J[(Jobber)]
     S -->|label and time only| B[Calendar on the demo page]
 ```

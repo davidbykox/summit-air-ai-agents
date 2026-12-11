@@ -232,3 +232,20 @@ def test_voice_confirms_the_address_before_booking_and_thanks_the_caller(setting
     assert "repeat the street and ZIP back and wait for a yes" in text
     assert "Read back the day, the time, the street and the ZIP" in text
     assert "Thank you for calling Summit Air." in text
+
+
+def test_voice_summary_is_written_for_the_public_board(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert (
+        "a one-sentence summary of the problem, under 15 words, that starts with the equipment "
+        "and says only what is wrong: no names, numbers, addresses or phone numbers"
+    ) in text
+
+
+def test_voice_moves_a_visit_booked_from_this_number(settings: Settings) -> None:
+    text = render(settings, VOICE)
+
+    assert "booked in this call or in an earlier call from this phone number" in text
+    assert "reschedule_visit" in text
+    assert "never ask for or repeat a phone number to find it" in text

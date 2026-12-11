@@ -16,6 +16,7 @@ The AI always opens by saying it is a demo line answered by an AI, and that the 
 | A ZIP code in the service area | Offers two times that are free in Jobber. |
 | "Can you do Tuesday after 3?" | Checks that exact time again, and offers it or the closest free ones. |
 | Picks a time | Asks for your name and phone number, books the visit, and reads back the day, time and address. |
+| "Can I move my visit to Thursday?" | Finds free times for that kind of visit, moves the booked visit to the one you pick, and says it moved from the old time to the new one. |
 | A ZIP code outside the area | Says politely that it does not cover that area, and takes a message. Nothing is booked. |
 | "How much is it?" | Says the diagnostic fee or the tune-up price, and no other number. |
 | "I smell gas." | Tells you to leave the house and call the gas company or 911, then ends the call. It books nothing, even if you then ask for something else. |
@@ -28,23 +29,23 @@ The page has a small dispatch board: seven days, with the hours of the working d
 
 ![The dispatch board showing an emergency repair booked from a test call](images/voice-page-board.jpg)
 
-The board shows only the kind of visit and the time. It never shows a name, a phone number or an address, because anyone on the internet can open the page. A booking disappears from the board, and from Jobber, 24 hours after it was made.
+The board shows the kind of visit and the time, and under it a short line of what the AI understood, such as "Furnace blowing cold air". That line is shown only if it passes a filter in code: anything with digits, an email, a link, a street, a rude or odd word, or a name-like capital word is replaced by a plain notice. It never shows a name, a phone number or an address, because anyone on the internet can open the page. A visit that is moved keeps its place on the board: the block jumps to the new time, flashes, shows a "Moved" tag, and a dashed outline marks where it was. A booking disappears from the board, and from Jobber, 24 hours after it was made.
 
 ## How it works
 
 ```mermaid
 flowchart LR
     P[Caller] -->|phone call| V[Voice platform<br/>Retell AI<br/>listens and speaks]
-    V <-->|five tools| S[This server<br/>enforces the rules]
+    V <-->|six tools| S[This server<br/>enforces the rules]
     S <-->|Jobber API| J[(Jobber<br/>calendar and clients)]
-    S -->|visit label and time only| F[Public calendar feed]
+    S -->|label, time and a safe issue line| F[Public calendar feed]
     F --> B[Dispatch board<br/>on the web page]
 ```
 
 There are four pieces, and each does one job.
 
 1. **The voice platform** answers the phone number, turns your speech into text, lets the AI decide what to say, and turns the reply back into speech. This demo uses Retell AI.
-2. **The AI** is told how to behave in a written prompt ([the prompts page shows the others](prompts.md)). It cannot touch the calendar. All it can do is ask the server to do five things: check the ZIP code, find open times, create or find the caller as a client, book a repair or tune-up, and book an estimate.
+2. **The AI** is told how to behave in a written prompt ([the prompts page shows the others](prompts.md)). It cannot touch the calendar. All it can do is ask the server to do six things: check the ZIP code, find open times, create or find the caller as a client, book a repair or tune-up, book an estimate, and move a visit it booked.
 3. **The server** is the same Python program that runs the other demos. It checks every request against the rules before it writes to Jobber.
 4. **The web page** is one static file on GitHub Pages. Its board reads a public feed from the server.
 
@@ -62,6 +63,12 @@ The idea that runs through all three demos is the same: **the AI decides what to
 
 [Every rule, where it lives and the test that proves it](guardrails.md).
 
+## Moving a visit
+
+Moving a visit works from the phone number that booked it. The server keeps only a keyed hash of the number, never the number. Caller ID can be faked, so anyone who fakes your number could move your demo visit; a real business would add a check, such as a code sent by text.
+
+The rules are in code: the same kind of visit, a time still in the future, at most 2 moves per booking, nothing within an hour of the start, and every check a new booking gets (a really free time, the right person, emergency cover). The new visit is made first and the old one removed after, so a failure never leaves the caller with none. If the removal fails, an hourly clean-up retries it. There is no cancel.
+
 ## Keeping a public phone number safe
 
 A number on a public page invites strangers, bots and long calls, so the line has limits.
@@ -73,12 +80,12 @@ A number on a public page invites strangers, bots and long calls, so the line ha
 | Calls in total | 40 in 24 hours |
 | Spending | A monthly budget set on the voice platform |
 
-The two call limits are enforced by the server. Each time someone dials in, the voice platform asks the server whether to let the call through, and the server can answer "reject" before the AI starts. The server remembers callers only as a scrambled code (a keyed hash) and forgets them after 24 hours, so no phone number is stored.
+The two call limits are enforced by the server. Each time someone dials in, the voice platform asks the server whether to let the call through, and the server can answer "reject" before the AI starts. The server remembers callers only as a scrambled code (a keyed hash) and forgets them after 24 hours, so no phone number is stored. For the first hour of a call it also links the call's ID to that code, so a caller who rings back can move their visit; a retry of the same call counts once.
 
 ## What it does not do
 
 - It does not send a text or an email, and it does not call anyone back.
-- It does not move or cancel a visit.
+- It can move a visit you booked, from the same phone number. It does not cancel.
 - It does not take payment or quote a price other than the two above.
 - It books into a Jobber test account, not a real company's calendar.
 
