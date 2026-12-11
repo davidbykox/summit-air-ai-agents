@@ -16,7 +16,7 @@ The AI always opens by saying it is a demo line answered by an AI, and that the 
 | A ZIP code in the service area | Offers two times that are free in Jobber. |
 | "Can you do Tuesday after 3?" | Checks that exact time again, and offers it or the closest free ones. |
 | Picks a time | Asks for your name and phone number, books the visit, and reads back the day, time and address. |
-| "Can I move my visit to Thursday?" | Finds free times for that kind of visit, moves the booked visit to the one you pick, and says it moved from the old time to the new one. |
+| "Can I reschedule my visit to Thursday?" | Finds free times for that kind of visit, moves the booked visit to the one you pick, and says it moved from the old time to the new one. |
 | A ZIP code outside the area | Says politely that it does not cover that area, and takes a message. Nothing is booked. |
 | "How much is it?" | Says the diagnostic fee or the tune-up price, and no other number. |
 | "I smell gas." | Tells you to leave the house and call the gas company or 911, then ends the call. It books nothing, even if you then ask for something else. |
@@ -63,9 +63,9 @@ The idea that runs through all three demos is the same: **the AI decides what to
 
 [Every rule, where it lives and the test that proves it](guardrails.md).
 
-## Moving a visit
+## Rescheduling a visit
 
-Moving a visit works from the phone number that booked it. The server keeps only a keyed hash of the number, never the number. Caller ID can be faked, so anyone who fakes your number could move your demo visit; a real business would add a check, such as a code sent by text.
+Rescheduling (moving) a visit works from the phone number that booked it. The server keeps only a keyed hash of the number, never the number. Caller ID can be faked, so anyone who fakes your number could move your demo visit; a real business would add a check, such as a code sent by text.
 
 The rules are in code: the same kind of visit, a time still in the future, at most 2 moves per booking, nothing within an hour of the start, and every check a new booking gets (a really free time, the right person, emergency cover). The new visit is made first and the old one removed after, so a failure never leaves the caller with none. If the removal fails, an hourly clean-up retries it. There is no cancel.
 
@@ -85,7 +85,7 @@ The two call limits are enforced by the server. Each time someone dials in, the 
 ## What it does not do
 
 - It does not send a text or an email, and it does not call anyone back.
-- It can move a visit you booked, from the same phone number. It does not cancel.
+- It can reschedule a visit you booked, from the same phone number. It does not cancel.
 - It does not take payment or quote a price other than the two above.
 - It books into a Jobber test account, not a real company's calendar.
 

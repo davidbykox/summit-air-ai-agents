@@ -14,7 +14,7 @@ _Portfolio demo. Summit Air HVAC is not a real company. Every name, quote and bo
 
 | Demo | What it does for the business | Walkthrough |
 | ---- | ----------------------------- | ----------- |
-| [**Phone receptionist**](docs/voice-receptionist.md) | Answers a real phone number, books the visit during the call, and shows it on a live calendar | Call it: [demo page](https://davidbykox.github.io/summit-air-ai-agents/) |
+| [**Phone receptionist**](docs/voice-receptionist.md) | Answers a real phone number, books the visit during the call, reschedules it on a later call, and shows it on a live calendar | Call it: [demo page](https://davidbykox.github.io/summit-air-ai-agents/) |
 | [Lead booking](docs/demo1-lead-booking.md) | Answers new form, chat and email leads and books the visit | [3-minute video](https://www.loom.com/share/7ee3fc577d794aa989518c9c05745dc5) |
 | [Revenue reactivation](docs/demo2-reactivation.md) | Answers replies to old quotes and past customers and books them | [Video](https://www.loom.com/share/ca7e2a9d1ec64a2cac841242ffa83f64) |
 
@@ -29,11 +29,12 @@ All three are built and tested.
 3. It offers times that are free in Jobber, and you pick one.
 4. It books the visit and reads back the day, time and address.
 5. A few seconds later the visit shows on the page's calendar. The calendar shows the kind of visit and the time, never a name, phone number or address.
+6. **Need a different time?** Call back from the same phone and ask to reschedule. The AI finds new free times and moves your visit, and the calendar block jumps to the new time.
 
 ![The dispatch board with a booked emergency repair](docs/images/voice-page-board.jpg)
 
 **What you would need:** Jobber, and a voice platform for the phone line (this demo uses Retell AI). The lead and reactivation demos use GoHighLevel instead, by website form, website chat and email.
-The phone line sends no texts or emails and can move a visit you booked, from the same phone number; it does not cancel. The pictures marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
+The phone line sends no texts or emails and can reschedule a visit you booked, from the same phone number; it does not cancel. The pictures marked "Illustration" are drawings; [real screenshots are here](docs/ghl-setup.md).
 
 I package the GHL side as a snapshot: [snapshot test](docs/snapshot.md).
 
