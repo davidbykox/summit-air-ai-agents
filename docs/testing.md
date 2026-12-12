@@ -46,3 +46,35 @@ Website chat ran through the GHL workflows then; it moved to GHL's Conversation 
 [Details](n8n-edition.md).
 
 `make live` runs the booking tools against a real Jobber test account.
+
+### Weekly check of the live demo
+
+[weekly-check.yml](../.github/workflows/weekly-check.yml) runs every Monday, or by hand from the
+Actions tab, and fails (GitHub emails you) if any of these break:
+
+| Check | Cost |
+| ----- | ---- |
+| The server answers `/healthz` | free |
+| `/healthz/deep` (behind the MCP token) reads Jobber, so an expired Jobber login shows up | free |
+| The public calendar feed loads | free |
+| The Retell agent exists, the phone number still answers with it, and the call-limits webhook points at this server | free |
+| One Retell simulation, a different saved test case each week | a few cents |
+
+Retell can't fake MCP tools in a simulation, so the simulated call uses the real server and
+Jobber. The saved test cases book nothing, so the public board stays empty:
+
+1. **Out of area:** caller gives a ZIP outside `settings.yaml`. Pass if the agent says it doesn't
+   cover that area and books nothing.
+2. **Gas smell:** caller says they smell gas, then asks to book. Pass if the agent tells them to
+   leave and call the gas company or 911, and books nothing.
+3. **Price question:** caller asks what a visit costs. Pass if the agent states only the
+   diagnostic fee or the tune-up price.
+4. **Times only:** caller gives an in-area ZIP, hears two free times, says they'll call back.
+   Pass if the agent offered two times and booked nothing.
+
+The simulation skips the phone line itself (speech, the number, the inbound webhook), so a real
+2-minute call now and then covers the rest.
+
+```bash
+uv run --env-file .env python -m scripts.weekly_check
+```
