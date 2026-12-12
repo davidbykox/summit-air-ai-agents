@@ -185,6 +185,56 @@ def test_healthz_is_open(client: TestClient) -> None:
     assert (response.status_code, response.text) == (200, "ok")
 
 
+def deep_client(tmp_path: Path, handler) -> Iterator[TestClient]:
+    config = load_config(ENV | {"DB_PATH": str(tmp_path / "app.db")})
+    Store(config.db_path).save_tokens(Tokens("access", "refresh", 4_000_000_000))
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with TestClient(create_app(config, http), base_url=f"https://{HOST}") as test_client:
+        yield test_client
+
+
+def test_deep_health_reads_jobber(tmp_path: Path) -> None:
+    sent: list[httpx.Request] = []
+
+    def jobber(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"data": {"users": {"nodes": [{"id": "u1"}]}}})
+
+    for client in deep_client(tmp_path, jobber):
+        response = client.get("/healthz/deep", headers=BEARER)
+
+    assert (response.status_code, response.text) == (200, "ok")
+    assert len(sent) == 1 and b"users" in sent[0].content
+
+
+def test_deep_health_is_503_when_jobber_refuses_the_login(tmp_path: Path) -> None:
+    def jobber(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/oauth/token"):
+            return httpx.Response(401, json={"error": "invalid_grant"})
+        return httpx.Response(401, json={"error": "secret account detail"})
+
+    for client in deep_client(tmp_path, jobber):
+        response = client.get("/healthz/deep", headers=BEARER)
+
+    assert response.status_code == 503
+    assert response.text.startswith("jobber: ")
+    assert "secret" not in response.text
+
+
+def test_deep_health_needs_the_token(tmp_path: Path) -> None:
+    sent: list[httpx.Request] = []
+
+    def jobber(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(500)
+
+    for client in deep_client(tmp_path, jobber):
+        response = client.get("/healthz/deep")
+
+    assert response.status_code == 401
+    assert not sent
+
+
 @pytest.mark.parametrize(
     "headers",
     [

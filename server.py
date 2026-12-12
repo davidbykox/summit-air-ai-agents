@@ -22,7 +22,7 @@ from booking_core.auth import LOG_PATH, OPEN_PATHS, Credentials, RequireAuth
 from booking_core.booking import Bookings
 from booking_core.clients import Clients
 from booking_core.directory import JobberDirectory
-from booking_core.jobber import App, JobberClient
+from booking_core.jobber import App, JobberClient, JobberError
 from booking_core.log_page import HEADERS, render_log
 from booking_core.quotes import JobberQuotes, QuoteDesk
 from booking_core.schedule import JobberSchedule
@@ -47,6 +47,9 @@ MIN_SECRET_CHARS = 32
 MIN_INBOUND_TOKEN_CHARS = 20
 INBOUND_PATH = "/retell/inbound/"
 JOBBER_TIMEOUT = 30
+DEEP_HEALTH_PATH = "/healthz/deep"
+# The smallest read that proves the saved Jobber login still works.
+DEEP_HEALTH_QUERY = "query { users(first: 1) { nodes { id } } }"
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,15 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
         stateless_http=True, transport_security=transport_security(config.public_host)
     )
 
+    async def deep_health(request: Request) -> PlainTextResponse:
+        """Behind the token: a Jobber read, so a dead refresh token shows up here first."""
+        try:
+            await jobber.gql(DEEP_HEALTH_QUERY)
+        except JobberError as error:
+            # The class only: an error message could hold account details.
+            return PlainTextResponse(f"jobber: {type(error).__name__}", status_code=503)
+        return PlainTextResponse("ok")
+
     async def audit_page(request: Request) -> HTMLResponse:
         return HTMLResponse(render_log(store.audit_rows()), headers=HEADERS)
 
@@ -240,6 +252,7 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
     return Starlette(
         routes=[
             Route("/healthz", healthz),
+            Route(DEEP_HEALTH_PATH, deep_health),
             *feed_routes,
             Route(LOG_PATH, audit_page),
             *n8n_routes,
