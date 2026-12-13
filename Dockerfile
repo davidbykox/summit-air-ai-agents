@@ -15,6 +15,7 @@ COPY scripts scripts
 COPY reactivation reactivation
 COPY voice_line voice_line
 COPY n8n_edition n8n_edition
+COPY clients clients
 COPY server.py settings.yaml ./
 
 EXPOSE 8000

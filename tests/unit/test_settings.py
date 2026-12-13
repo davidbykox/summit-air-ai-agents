@@ -120,3 +120,47 @@ def test_working_window_is_none_on_a_closed_day(settings: Settings) -> None:
 
 def test_local_now_is_in_the_company_timezone(settings: Settings) -> None:
     assert settings.local_now().tzinfo == NY
+
+
+def test_summit_air_speaks_its_short_name(settings: Settings) -> None:
+    assert settings.spoken_name == "Summit Air"
+    assert settings.demo_number == ""
+
+
+@pytest.mark.parametrize("number", ["2125550123", "+1 212 555 0123", "+1212555", "+0212555012"])
+def test_a_demo_number_must_be_written_in_e164(tmp_path: Path, number: str) -> None:
+    data = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8"))
+    data["demo_number"] = number
+    path = tmp_path / "settings.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="demo_number"):
+        load_settings(path)
+
+
+def test_a_demo_number_in_e164_loads(tmp_path: Path) -> None:
+    data = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8"))
+    data["demo_number"] = "+12125550123"
+    path = tmp_path / "settings.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    assert load_settings(path).demo_number == "+12125550123"
+
+
+def test_the_check_command_passes_a_good_file_and_names_the_problem_in_a_bad_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from booking_core.settings import main
+
+    assert main([str(SETTINGS_FILE)]) == 0
+    assert "ok" in capsys.readouterr().out
+
+    data = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8"))
+    data["service_zips"].append("1001")
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    assert main([str(bad)]) == 1
+    assert "service_zips" in capsys.readouterr().err
+    assert main([str(tmp_path / "missing.yaml")]) == 1
+    assert main([]) == 2

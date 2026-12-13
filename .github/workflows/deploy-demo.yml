@@ -1,0 +1,54 @@
+name: Deploy a client demo
+
+# One client's demo on the phone: its Retell prompt, agent and number, then the server,
+# so the server knows the number. Needs clients/<slug>.yaml on main (docs/new-demo.md).
+# Trigger: gh workflow run deploy-demo.yml -f slug=<slug> [-f buy_number=true]
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "clients/<slug>.yaml, such as hudson-heating"
+        required: true
+      buy_number:
+        description: "Buy a new Retell number when the file has no demo_number"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: fly-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: summit-booking
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - id: retell
+        run: uv run python -m scripts.deploy_demo "$SLUG" ${BUY:+--buy-number}
+        env:
+          SLUG: ${{ inputs.slug }}
+          BUY: ${{ inputs.buy_number && 'yes' || '' }}
+          RETELL_API_KEY: ${{ secrets.RETELL_API_KEY }}
+          RETELL_AGENT_ID: ${{ secrets.RETELL_AGENT_ID }}
+          RETELL_PHONE_NUMBER: ${{ secrets.RETELL_PHONE_NUMBER }}
+      # A bought number is now in the file: keep it on main, so a redeploy still answers.
+      - name: Keep the number in the repo
+        env:
+          SLUG: ${{ inputs.slug }}
+          NUMBER: ${{ steps.retell.outputs.demo_number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "clients/$SLUG.yaml"
+          git diff --cached --quiet || git commit -m "demo: $SLUG number $NUMBER"
+          git push
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl config save --app "$FLY_APP"
+      - run: flyctl deploy --remote-only --app "$FLY_APP"

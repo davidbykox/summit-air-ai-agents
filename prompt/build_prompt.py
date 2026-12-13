@@ -66,6 +66,7 @@ def render(settings: Settings, template: str = LEAD, host: Host = "ghl") -> str:
     env.globals["field"] = FIELD[host].format
     text = env.get_template(template).render(
         company=settings.company,
+        spoken_name=settings.spoken_name,
         timezone=settings.timezone,
         hours=hours_text(settings),
         zips=", ".join(settings.service_zips),
@@ -82,10 +83,22 @@ def render(settings: Settings, template: str = LEAD, host: Host = "ghl") -> str:
     return text + ACTIONS.format(ACTION_TOOLS[template]) + HISTORY
 
 
-if __name__ == "__main__":
-    args = sys.argv[1:]
+def main(args: list[str], clients_dir: Path = HERE.parent / "clients") -> int:
+    """`python -m prompt.build_prompt [agent] [--host n8n] [--client <slug>]`"""
     host: Host = "ghl"
+    settings_path = SETTINGS_PATH
+    if args[-2:-1] == ["--client"]:
+        slug, args = args[-1], args[:-2]
+        settings_path = clients_dir / f"{slug}.yaml"
+        if not settings_path.is_file():
+            print(f"no client {slug!r}: expected {settings_path}", file=sys.stderr)
+            return 1
     if args[-2:] == ["--host", "n8n"]:
         args, host = args[:-2], "n8n"
     template = f"{args[0]}.md.j2" if args else LEAD
-    print(render(load_settings(SETTINGS_PATH), template, host), end="")
+    print(render(load_settings(settings_path), template, host), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS stale_items (parent_id TEXT PRIMARY KEY, kind TEXT NO
 -- Which caller (keyed hash, '' = hidden number) each call came from, for a short while.
 CREATE TABLE IF NOT EXISTS call_callers (
   call_id TEXT PRIMARY KEY, who TEXT NOT NULL, at TEXT NOT NULL);
+
+-- Which client's demo line each call rang, for a short while (clients/<slug>.yaml).
+CREATE TABLE IF NOT EXISTS call_clients (
+  call_id TEXT PRIMARY KEY, slug TEXT NOT NULL, at TEXT NOT NULL);
 """
 # Columns added since Demo 1's database was made. Append only: never edit a line.
 ADDED_COLUMNS = (
@@ -493,4 +497,13 @@ class Store:
 
     def caller_of(self, call_id: str) -> str:
         row = self.db.execute("SELECT who FROM call_callers WHERE call_id = ?", (call_id,)).fetchone()
+        return row[0] if row else ""
+
+    def remember_call_client(self, call_id: str, slug: str, at: str, forget_before: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM call_clients WHERE at <= ?", (forget_before,))
+            self.db.execute("INSERT OR IGNORE INTO call_clients VALUES (?, ?, ?)", (call_id, slug, at))
+
+    def client_of(self, call_id: str) -> str:
+        row = self.db.execute("SELECT slug FROM call_clients WHERE call_id = ?", (call_id,)).fetchone()
         return row[0] if row else ""

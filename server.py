@@ -7,7 +7,7 @@ import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -25,8 +25,10 @@ from booking_core.directory import JobberDirectory
 from booking_core.jobber import App, JobberClient, JobberError
 from booking_core.log_page import HEADERS, render_log
 from booking_core.quotes import JobberQuotes, QuoteDesk
+from booking_core.roster import DEFAULT_SLUG, load_roster
+from booking_core.routing import RoutedTools
 from booking_core.schedule import JobberSchedule
-from booking_core.settings import load_settings
+from booking_core.settings import Settings, load_settings  # noqa: F401  (scripts import it from here)
 from booking_core.slots import MIN_KEY_BYTES
 from booking_core.store import Store
 from booking_core.tools import BookingServer, Tools
@@ -37,9 +39,11 @@ from scripts.demo_state import demo_start
 from scripts.ghl import Ghl
 from voice_line.clear import clear_old_calls
 from voice_line.feed import FEED_PATH, build_feed
-from voice_line.limits import allow_call, good_call_id
+from voice_line.limits import CALL_MAP_HOURS, STAMP, allow_call, good_call_id
 
 SETTINGS_PATH = Path(__file__).parent / "settings.yaml"
+# One yaml per extra demo client: docs/new-demo.md.
+CLIENTS_DIR = Path(__file__).parent / "clients"
 PAGES_ORIGIN = "https://davidbykox.github.io"
 # Written by `make reset`; absent outside a demo.
 DEMO_STATE_PATH = SETTINGS_PATH.with_name("settings.local.yaml")
@@ -61,6 +65,7 @@ class Config:
     jobber_api_version: str
     db_path: str
     demo_state_path: Path = DEMO_STATE_PATH
+    clients_dir: Path = CLIENTS_DIR
     # GHL token and location, set only when this server runs the hourly release.
     release_ghl: tuple[str, str] | None = field(default=None, repr=False)
     # The public phone line: six booking tools, no email, nothing that messages customers.
@@ -139,25 +144,36 @@ def transport_security(public_host: str | None) -> TransportSecuritySettings | N
 
 def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlette:
     """One per process: the booking and client locks live here."""
-    settings = load_settings(SETTINGS_PATH)
+    roster = load_roster(SETTINGS_PATH, config.clients_dir)
+    settings = roster.by_slug[DEFAULT_SLUG]
     store = Store(config.db_path)
     http = http or httpx.AsyncClient(timeout=JOBBER_TIMEOUT)
     jobber = JobberClient(http, store, config.jobber, config.jobber_api_version)
-    quotes = JobberQuotes(jobber, settings)
     directory = JobberDirectory(jobber)
-    tools = Tools(
-        Clients(directory, store, settings),
-        Bookings(
-            JobberSchedule(jobber, settings),
+
+    def tools_for(client: Settings) -> Tools:
+        quotes = JobberQuotes(jobber, client)
+        return Tools(
+            Clients(directory, store, client),
+            Bookings(
+                JobberSchedule(jobber, client),
+                store,
+                client,
+                config.slot_key,
+                search_from=lambda: demo_start(config.demo_state_path, client),
+                quotes=quotes,
+            ),
+            QuoteDesk(quotes, store, client, directory),
             store,
-            settings,
-            config.slot_key,
-            search_from=lambda: demo_start(config.demo_state_path, settings),
-            quotes=quotes,
-        ),
-        QuoteDesk(quotes, store, settings, directory),
-        store,
-        settings,
+            client,
+        )
+
+    tools = tools_for(settings)
+    # The phone line answers every client; the other editions answer Summit Air only.
+    phone_tools = (
+        RoutedTools({slug: tools_for(own) for slug, own in roster.by_slug.items()}, store)
+        if config.voice_line
+        else tools
     )
     feed_routes: list[Route] = []
     inbound_path = INBOUND_PATH + config.inbound_token
@@ -181,18 +197,29 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
                     # Retell nests the call under "call_inbound"; a flat body is read too.
                     call = body.get("call_inbound", body)
                     number, call_id = call["from_number"], good_call_id(call.get("call_id"))
+                    dialled = call.get("to_number")
                 except (ValueError, KeyError, TypeError, AttributeError):
-                    number, call_id = None, None  # a body we can't read is let through
+                    number, call_id, dialled = None, None, None  # a body we can't read is let through
                 if not isinstance(number, str):
                     number = None
+                client_slug = roster.slug_for_number(dialled if isinstance(dialled, str) else None)
+                client_limits = roster.by_slug[client_slug].voice_limits
                 allowed = allow_call(
                     store,
                     config.slot_key,
                     number,
                     datetime.now(UTC),
-                    settings.voice_limits,
+                    client_limits,
                     call_id,
                 )
+                if allowed and call_id:
+                    now = datetime.now(UTC)
+                    store.remember_call_client(
+                        call_id,
+                        client_slug,
+                        now.strftime(STAMP),
+                        (now - timedelta(hours=CALL_MAP_HOURS)).strftime(STAMP),
+                    )
                 logging.getLogger(__name__).info("inbound call %s", "let in" if allowed else "rejected")
                 return JSONResponse({"call_inbound": {} if allowed else {"reject": True}})
 
@@ -202,7 +229,7 @@ def create_app(config: Config, http: httpx.AsyncClient | None = None) -> Starlet
         ghl_for_n8n = Ghl(http, *config.bridge_ghl)
         n8n_routes = bridge.routes(ghl_for_n8n, store, settings)
         n8n_tools = Actions(ghl_for_n8n, store).all()
-    mcp = BookingServer(tools, n8n_tools, voice=config.voice_line)
+    mcp = BookingServer(phone_tools, n8n_tools, voice=config.voice_line)
     mcp_app = mcp.streamable_http_app(
         stateless_http=True, transport_security=transport_security(config.public_host)
     )
