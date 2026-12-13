@@ -249,3 +249,34 @@ def test_voice_moves_a_visit_booked_from_this_number(settings: Settings) -> None
     assert "booked in this call or in an earlier call from this phone number" in text
     assert "reschedule_visit" in text
     assert "never ask for or repeat a phone number to find it" in text
+
+
+def test_a_client_prompt_has_the_clients_name_and_none_of_summit_airs(settings: Settings) -> None:
+    client = settings.model_copy(
+        update={"company": "Hudson Heating & Cooling", "spoken_name": "Hudson Heating"}
+    )
+
+    text = render(client, VOICE)
+
+    assert "You answer the phone for Hudson Heating & Cooling." in text
+    assert "Thank you for calling Hudson Heating. This demo was built by David." in text
+    assert "Summit" not in text
+
+
+def test_the_command_builds_a_clients_prompt_from_its_file(tmp_path, capsys) -> None:
+    import yaml
+
+    from prompt.build_prompt import main
+
+    data = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
+    data |= {"company": "Hudson Heating & Cooling", "spoken_name": "Hudson Heating"}
+    folder = tmp_path / "clients"
+    folder.mkdir()
+    (folder / "hudson-heating.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    assert main(["voice", "--client", "hudson-heating"], clients_dir=folder) == 0
+    assert "Hudson Heating" in capsys.readouterr().out
+    assert main(["voice", "--client", "nobody"], clients_dir=folder) == 1
+    assert "nobody" in capsys.readouterr().err
+    assert main(["voice"], clients_dir=folder) == 0
+    assert "Summit Air" in capsys.readouterr().out

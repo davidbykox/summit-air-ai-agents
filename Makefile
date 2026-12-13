@@ -1,8 +1,9 @@
 .PHONY: dev test live login prompt reset seed-reactivation lists release
 
-# The text to paste into the agent. AGENT=reactivation for Demo 2's, HOST=n8n for n8n.
+# The text to paste into the agent. AGENT=reactivation for Demo 2's, HOST=n8n for n8n,
+# CLIENT=<slug> for the demo built from clients/<slug>.yaml.
 prompt:
-	@uv run python -m prompt.build_prompt $(AGENT) $(if $(filter n8n,$(HOST)),--host n8n)
+	@uv run python -m prompt.build_prompt $(AGENT) $(if $(filter n8n,$(HOST)),--host n8n) $(if $(CLIENT),--client $(CLIENT))
 
 dev:
 	uv run --env-file .env uvicorn server:app_from_env --factory --port 8000 --no-access-log

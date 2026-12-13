@@ -1,6 +1,7 @@
 """Loads and validates settings.yaml, so a typo fails the deploy, not a booking."""
 
 import re
+import sys
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from functools import cached_property
@@ -76,6 +77,8 @@ Window = Annotated[tuple[LocalTime, LocalTime], AfterValidator(ordered)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 HazardTerm = Annotated[Text, AfterValidator(one_term)]
 Zip = Annotated[str, StringConstraints(pattern=r"^\d{5}$")]
+# "" = no number of its own; otherwise the E.164 number Retell reports in to_number.
+E164 = Annotated[str, StringConstraints(pattern=r"^(\+[1-9]\d{7,14})?$")]
 Positive = Annotated[int, Field(gt=0)]
 Days = Annotated[int, Field(ge=0)]
 Range = Annotated[tuple[Positive, Positive], AfterValidator(ascending_pair)]
@@ -133,6 +136,8 @@ class VoiceBoard(Strict):
 
 class Settings(Strict):
     company: Text
+    spoken_name: Text  # how the agent says the name aloud, such as "Summit Air"
+    demo_number: E164 = ""  # the phone number of this client's demo line
     timezone: Annotated[str, AfterValidator(known_timezone)]
     service_zips: Annotated[tuple[Zip, ...], Field(min_length=1)]
     hours: dict[Weekday, Window]  # missing day = closed
@@ -219,3 +224,21 @@ class UniqueKeyLoader(yaml.SafeLoader):
 def load_settings(path: Path) -> Settings:
     data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
     return Settings.model_validate(data)
+
+
+def main(argv: list[str]) -> int:
+    """`python -m booking_core.settings clients/<slug>.yaml`: 0 = valid, 1 = not, 2 = misused."""
+    if len(argv) != 1:
+        print("usage: python -m booking_core.settings <file.yaml>", file=sys.stderr)
+        return 2
+    try:
+        load_settings(Path(argv[0]))
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        print(f"{argv[0]}: {error}", file=sys.stderr)
+        return 1
+    print(f"{argv[0]}: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

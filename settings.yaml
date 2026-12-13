@@ -1,6 +1,7 @@
 # Every business fact lives here. booking_core/settings.py checks it at load.
 # Quote all times ("08:00") and ZIPs ("10001").
 company: Summit Air HVAC
+spoken_name: Summit Air
 timezone: America/New_York
 service_zips: # placeholder ZIPs
   ["10001", "10002", "10003", "10004", "10005", "10006", "10007", "10009", "10010", "10011"]
