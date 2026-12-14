@@ -27,6 +27,10 @@ Use a lowercase slug with hyphens, such as `hudson-heating`. Summit Air itself i
 
 Retell asks the server about each call before the agent starts. The reply to that request includes the number that was dialled, and the server keeps which client it belongs to for an hour. Every booking tool call carries the call's id, so each one is answered with that client's ZIP codes, hours and visit rules. A call the server did not see ring is answered as Summit Air.
 
+## The dispatch board
+
+There is one public board, Summit Air's. A visit booked through any client's line appears on it, drawn on Summit Air's hours. Demos do not get their own board.
+
 ## Taking a demo down
 
 Delete `clients/<slug>.yaml` in a pull request and release the number in Retell. The server then answers calls to that number as Summit Air.
