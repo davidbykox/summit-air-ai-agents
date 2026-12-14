@@ -10,3 +10,5 @@
 !reactivation/*.py
 !voice_line/*.py
 !n8n_edition/*.py
+!clients/*.yaml
+!clients/.gitkeep
