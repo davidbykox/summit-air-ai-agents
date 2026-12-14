@@ -29,7 +29,7 @@ Retell asks the server about each call before the agent starts. The reply to tha
 
 ## The dispatch board
 
-There is one public board, Summit Air's. A visit booked through any client's line appears on it, drawn on Summit Air's hours. Demos do not get their own board.
+There is one public board, Summit Air's. A visit booked through any client's line appears on it, drawn on Summit Air's hours. Demos do not get their own board. A visit outside Summit Air's hours still draws, on top of the grey. The grid only shows 8am to 6pm, so keep a client's `hours` inside that window or its visits will not show.
 
 ## Taking a demo down
 
