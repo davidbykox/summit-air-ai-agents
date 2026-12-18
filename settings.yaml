@@ -27,8 +27,8 @@ visit_types: # placeholder lengths
 
 staff: # Jobber user ids
   techs: # Tech A, Tech B
-    ["<jobber-user-id-1>", "<jobber-user-id-2>"]
-  advisor: ["<jobber-user-id-3>"] # Comfort Advisor
+    ["Z2lkOi8vSm9iYmVyL1VzZXIvNDUxODAyMg==", "Z2lkOi8vSm9iYmVyL1VzZXIvNDUxODAyNA=="]
+  advisor: ["Z2lkOi8vSm9iYmVyL1VzZXIvNDUxODAyNg=="] # Comfort Advisor
 
 emergency_slots: # placeholder; routine visits leave one tech free in each block
   mon: [["08:00", "10:00"], ["14:00", "16:00"]]

@@ -103,6 +103,9 @@ class Staff(Strict):
         ids = Counter(self.techs + self.advisor)
         if repeated := [staff_id for staff_id, count in ids.items() if count > 1]:
             raise ValueError(f"staff id {repeated[0]!r} is listed twice")
+        # A template's "<...>" id would deploy fine and then fail every booking in Jobber.
+        if placeholder := next((staff_id for staff_id in ids if staff_id.startswith("<")), None):
+            raise ValueError(f"staff id {placeholder!r} is a placeholder: use a Jobber user id")
         return self
 
 
