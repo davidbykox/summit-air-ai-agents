@@ -96,10 +96,17 @@ def call(client: TestClient, tool: str, **arguments: object) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
-def test_the_voice_line_lists_only_the_six_booking_tools(voice: TestClient) -> None:
+def test_the_voice_line_lists_only_its_own_tools(voice: TestClient) -> None:
     names = {tool["name"] for tool in rpc(voice, "tools/list", {})["tools"]}
 
     assert names == VOICE_TOOLS
+    assert {"who_am_i", "cancel_visit"} <= names
+
+
+def test_the_phone_only_tools_are_not_on_the_other_lines(client: TestClient) -> None:
+    names = {tool["name"] for tool in rpc(client, "tools/list", {})["tools"]}
+
+    assert not {"who_am_i", "cancel_visit"} & names
 
 
 def test_moving_through_the_voice_line_needs_a_booking_of_this_caller(

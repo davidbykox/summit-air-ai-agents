@@ -15,6 +15,7 @@ def node(client_id: str = "client-1", archived: bool = False, more: bool = False
     return {
         "id": client_id,
         "isArchived": archived,
+        "firstName": "Pat",
         "phones": [{"number": "(212) 555-0100"}],
         "emails": [{"address": "pat@example.com"}],
         "clientProperties": {"nodes": [home(1)], "pageInfo": {"hasNextPage": more}},
@@ -29,7 +30,7 @@ def found(*nodes: dict) -> dict:
 def parsed(client_id: str = "client-1", *numbers: int, archived: bool = False) -> Client:
     homes = tuple(Property(f"home-{n}", client_id, f"{n} Elm St", "10001") for n in numbers or (1,))
     emails = ("pat@example.com",)
-    return Client(client_id, ("(212) 555-0100",), emails, homes, archived)
+    return Client(client_id, ("(212) 555-0100",), emails, homes, archived, "Pat")
 
 
 def test_a_phone_is_searched_by_its_ten_digits(wire) -> None:

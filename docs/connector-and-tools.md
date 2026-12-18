@@ -25,6 +25,19 @@ docstrings there are what the model reads.
 
 "Lead agents" are the form and email booking agent and the website chat agent.
 
+The phone receptionist gets its own allowlist (`VOICE_TOOLS` in `tools.py`; the server lists only these in phone-line mode). They take no email, and none of them asks the caller for a phone number to find a visit: the caller is known from caller ID.
+
+| Phone tool | Does |
+| ---------- | ---- |
+| `check_service_area` | Is this ZIP served? |
+| `find_or_create_caller` | Match or add the caller |
+| `find_open_times` | Free times, signed |
+| `book_visit` | Repair, tune-up or emergency |
+| `book_estimate` | New system estimate |
+| `reschedule_visit` | Move the caller's booked visit to a time they pick |
+| `who_am_i` | "Who am I, am I booked?" Returns the caller's first name and upcoming visits, with the problem for visits booked on the phone from the same number |
+| `cancel_visit` | Cancel the caller's next visit of a kind, booked on the phone from the same number, after they say yes |
+
 The booking connector, with six tools ticked:
 
 ![The booking connector's tool list](images/tools-booking-agent.png)

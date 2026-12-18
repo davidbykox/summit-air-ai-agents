@@ -29,6 +29,8 @@ class RoutedTools:
             self.book_visit,
             self.book_estimate,
             self.reschedule_visit,
+            self.who_am_i,
+            self.cancel_visit,
         )
 
     async def reject(self, tool: str, lead_id: str, fields: list[str]) -> dict[str, object]:
@@ -64,6 +66,12 @@ class RoutedTools:
     async def reschedule_visit(self, lead_id: str, slot_id: str) -> dict[str, object]:
         return await self.pick(lead_id).reschedule_visit(lead_id, slot_id)
 
+    async def cancel_visit(self, lead_id: str, visit_type: VisitType) -> dict[str, object]:
+        return await self.pick(lead_id).cancel_visit(lead_id, visit_type)
+
+    async def who_am_i(self, lead_id: str) -> dict[str, object]:
+        return await self.pick(lead_id).who_am_i(lead_id)
+
 
 # The model reads these, so they are the same words the single-client tools carry.
 for _name in (
@@ -73,5 +81,7 @@ for _name in (
     "book_visit",
     "book_estimate",
     "reschedule_visit",
+    "cancel_visit",
+    "who_am_i",
 ):
     getattr(RoutedTools, _name).__doc__ = getattr(Tools, _name).__doc__

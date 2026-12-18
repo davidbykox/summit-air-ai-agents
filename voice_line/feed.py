@@ -74,7 +74,11 @@ def visit_json(booking: Booking, board: VoiceBoard) -> dict[str, str]:
 
 
 def build_feed(store: Store, settings: Settings, now: datetime) -> dict[str, object]:
-    upcoming = [b for b in store.demo_bookings() if datetime.fromisoformat(b.end_at) > now]
+    upcoming = [
+        b
+        for b in store.demo_bookings()
+        if not b.cancelled and datetime.fromisoformat(b.end_at) > now
+    ]
     upcoming.sort(key=lambda booking: datetime.fromisoformat(booking.start_at))
     return {
         "timezone": settings.timezone,

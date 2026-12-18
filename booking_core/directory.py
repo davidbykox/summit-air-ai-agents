@@ -6,7 +6,7 @@ from booking_core.clients import Client, Contact, Property
 from booking_core.jobber import JobberClient
 
 CLIENT_FIELDS = """
-  id isArchived
+  id isArchived firstName
   phones { number }
   emails { address }
   clientProperties(first: 10) {
@@ -111,4 +111,5 @@ class JobberDirectory:
             tuple(email["address"] for email in node["emails"]),
             tuple(to_property(home, node["id"]) for home in homes),
             node["isArchived"],
+            node.get("firstName") or "",
         )

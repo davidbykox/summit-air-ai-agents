@@ -20,6 +20,8 @@ ErrorCode = Literal[
     "QUOTE_CLOSED",
     "BAD_INPUT",
     "CANNOT_MOVE",
+    "CANNOT_CANCEL",
+    "NO_CALLER_ID",
     "UPSTREAM_DOWN",
 ]
 

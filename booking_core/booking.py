@@ -188,6 +188,10 @@ class Bookings:
         work = self.move(lead_id, slot_id)
         return await audited(self.store, "reschedule_visit", lead_id, {"slot_id": slot_id}, work)
 
+    async def cancel_visit(self, lead_id: str, visit_type: str) -> dict[str, object]:
+        work = self.cancel(lead_id, visit_type)
+        return await audited(self.store, "cancel_visit", lead_id, {"visit_type": visit_type}, work)
+
     def search_start(self, now: datetime) -> datetime:
         floor = self.search_from()
         return max(now, floor) if floor else now
@@ -447,6 +451,32 @@ class Bookings:
                 self.store.flag(row.lead_id, kind, str(error))
                 raise
             return await self.finish_move(row, visit, kind, was)
+
+    async def cancel(self, lead_id: str, visit_type: str) -> Outcome:
+        """Cancels the caller's newest upcoming visit of this type, chosen as a move would.
+        Jobber first: a failed removal leaves the row as it was."""
+        rules = self.settings.visit_types.get(visit_type)
+        if rules is None or visit_type == "reconfirm":
+            return fail("BAD_INPUT", "unknown visit type")
+        async with self.locks[rules.staff]:
+            now = self.clock()
+            after = now.astimezone(UTC).replace(microsecond=0).isoformat()
+            caller = self.store.caller_of(lead_id)
+            row = self.store.booking_to_move(lead_id, caller, visit_type, after)
+            if row is None:
+                return fail("CANNOT_CANCEL", f"no upcoming {visit_type} visit for this caller")
+            start = datetime.fromisoformat(row.start_at)
+            soon = now + timedelta(minutes=self.settings.min_lead_minutes)
+            if start <= soon:
+                return fail("CANNOT_CANCEL", "this visit cannot be changed any more")
+            try:
+                await self.schedule.remove(row.kind, row.jobber_parent_id)
+            except JobberError as error:
+                log.warning("%s %s not cancelled: %s", row.kind, row.jobber_parent_id, error)
+                return fail("UPSTREAM_DOWN", "Jobber did not cancel the visit")
+            self.store.cancel_booking(row.idempotency_key)
+            self.store.forget_stale(row.jobber_parent_id)
+            return ok("cancelled", label=label(start.astimezone(self.settings.tz)))
 
     async def finish_move(self, row: Booking, visit: Visit, kind: Kind, was: str) -> Outcome:
         moved = self.store.move_booking(
