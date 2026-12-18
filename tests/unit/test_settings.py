@@ -36,6 +36,7 @@ def settings() -> Settings:
         (lambda d: d.update(timezone="Etc/GMT+5"), "unknown timezone"),
         (lambda d: d["visit_types"]["repair"].update(minutes=900), "longer than any working day"),
         (lambda d: d["staff"].update(advisor=d["staff"]["techs"][:1]), "listed twice"),
+        (lambda d: d["staff"].update(techs=["<jobber-user-id-1>"]), "placeholder"),
         (lambda d: d["hazard_terms"].append("gas smell, smell gas"), "one term per line"),
         (lambda d: d["visit_types"].pop("reconfirm"), "reconfirm"),
         (lambda d: d["reactivation"].update(stale_quote_days=[180, 30]), "smaller number first"),
