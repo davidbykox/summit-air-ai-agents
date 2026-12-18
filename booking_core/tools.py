@@ -29,6 +29,8 @@ VOICE_TOOLS = frozenset(
         "book_visit",
         "book_estimate",
         "reschedule_visit",
+        "who_am_i",
+        "cancel_visit",
     }
 )
 
@@ -70,6 +72,8 @@ class Tools:
             self.book_visit,
             self.book_estimate,
             self.reschedule_visit,
+            self.who_am_i,
+            self.cancel_visit,
         )
 
     async def reject(self, tool: str, lead_id: str, fields: list[str]) -> dict[str, object]:
@@ -155,6 +159,22 @@ class Tools:
         label returned. On SLOT_TAKEN offer the returned alternatives. On CANNOT_MOVE say you
         cannot change it by phone. Never call for gas smell or carbon monoxide."""
         return await self.bookings.reschedule_visit(lead_id, slot_id)
+
+    async def cancel_visit(self, lead_id: str, visit_type: VisitType) -> dict[str, object]:
+        """Cancel the caller's next booked visit of that type, one booked in this call or in an
+        earlier call from the same phone number. Call only after reading the visit back and the
+        caller saying yes. Say it is cancelled only when ok is true, using the label returned.
+        On CANNOT_CANCEL say you cannot change it by phone. Never call for gas smell or carbon
+        monoxide."""
+        return await self.bookings.cancel_visit(lead_id, visit_type)
+
+    async def who_am_i(self, lead_id: str) -> dict[str, object]:
+        """Call when the caller asks who they are, whether they are booked, or when their visit
+        is. Takes no phone number: the caller is known from caller ID. Returns known, their first
+        name and their upcoming visits, each with a label, a type and, if you booked it, the
+        problem. Say only what this returns: never guess. On NO_CALLER_ID or known false say you
+        cannot tell who is calling."""
+        return await self.lookup.who_am_i(lead_id)
 
     async def get_quote(self, lead_id: str, quote_id: str | None = None) -> dict[str, object]:
         """Read the customer's quote before talking about it. Returns its line items, total,

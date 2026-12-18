@@ -280,3 +280,13 @@ def test_the_command_builds_a_clients_prompt_from_its_file(tmp_path, capsys) -> 
     assert "nobody" in capsys.readouterr().err
     assert main(["voice"], clients_dir=folder) == 0
     assert "Summit Air" in capsys.readouterr().out
+
+
+def test_voice_cancels_only_after_a_yes_and_knows_the_caller_without_a_number(
+    settings: Settings,
+) -> None:
+    text = render(settings, VOICE)
+
+    assert "cancel only after the caller says yes" in text
+    assert "who_am_i" in text and "you must never ask for one" in text
+    assert "CANNOT_CANCEL" in text

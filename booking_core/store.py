@@ -79,6 +79,7 @@ ADDED_COLUMNS = (
     ("bookings", "moved_from", "TEXT NOT NULL DEFAULT ''"),  # UTC start before the last move
     ("bookings", "moves", "INTEGER NOT NULL DEFAULT 0"),
     ("bookings", "caller", "TEXT NOT NULL DEFAULT ''"),  # keyed hash of the number; '' = unknown
+    ("bookings", "cancelled", "INTEGER NOT NULL DEFAULT 0"),  # 1 = the caller cancelled it
 )
 PROVIDER = "jobber"
 
@@ -109,6 +110,7 @@ class Booking:
     moved_from: str = ""
     moves: int = 0
     caller: str = ""
+    cancelled: int = 0
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,8 @@ class Store:
 
     def find_booking(self, column: str, value: str) -> Booking | None:
         row = self.db.execute(
-            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE {column} = ?", (value,)
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE {column} = ? AND cancelled = 0",
+            (value,),
         ).fetchone()
         return Booking(*row) if row else None
 
@@ -219,12 +222,34 @@ class Store:
         """The newest demo booking of this type starting after `after` (UTC ISO) that is
         this caller's, or was made in this call."""
         row = self.db.execute(
-            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 AND visit_type = ?"
-            " AND start_at > ? AND ((? != '' AND caller = ?) OR lead_id = ?)"
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 AND cancelled = 0"
+            " AND visit_type = ? AND start_at > ?"
+            " AND ((? != '' AND caller = ?) OR lead_id = ?)"
             " ORDER BY id DESC LIMIT 1",
             (visit_type, after, caller, caller, lead_id),
         ).fetchone()
         return Booking(*row) if row else None
+
+    def bookings_of_caller(self, caller: str) -> list[Booking]:
+        """Every demo booking from this caller's number, newest first. None for a hidden number."""
+        if not caller:
+            return []
+        rows = self.db.execute(
+            f"SELECT {BOOKING_COLUMNS} FROM bookings WHERE demo = 1 AND caller = ?"
+            " ORDER BY id DESC",
+            (caller,),
+        )
+        return [Booking(*row) for row in rows]
+
+    def cancel_booking(self, key: str) -> None:
+        """Marks the booking cancelled. Its key is retired too, so booking the same time
+        again is a new booking, not 'already booked'."""
+        with self.db:
+            self.db.execute(
+                "UPDATE bookings SET cancelled = 1, idempotency_key = idempotency_key || '#cancelled'"
+                " WHERE idempotency_key = ? AND cancelled = 0",
+                (key,),
+            )
 
     def move_booking(
         self,

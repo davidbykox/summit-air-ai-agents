@@ -52,6 +52,7 @@ class Client:
     emails: Sequence[str]
     properties: Sequence[Property]
     archived: bool = False
+    first_name: str = ""
 
 
 @dataclass(frozen=True)
