@@ -17,6 +17,8 @@ The AI always opens by saying it is a demo line answered by an AI, and that the 
 | "Can you do Tuesday after 3?" | Checks that exact time again, and offers it or the closest free ones. |
 | Picks a time | Asks for your name and phone number, books the visit, and reads back the day, time and address. |
 | "Can I reschedule my visit to Thursday?" | Finds free times for that kind of visit, moves the booked visit to the one you pick, and says it moved from the old time to the new one. |
+| "Can you cancel my visit?" | Reads the visit back, and cancels it only after you say yes. It says it is cancelled only once the server has removed it from Jobber, and the block leaves the board. |
+| "Who am I? Am I booked?" | Knows you from caller ID, not from a number you say. Greets you by first name and reads back your upcoming visits, with the problem you described when you booked on the phone. If the number is hidden or has not booked here, it says it cannot tell who is calling. |
 | A ZIP code outside the area | Says politely that it does not cover that area, and takes a message. Nothing is booked. |
 | "How much is it?" | Says the diagnostic fee or the tune-up price, and no other number. |
 | "I smell gas." | Tells you to leave the house and call the gas company or 911, then ends the call. It books nothing, even if you then ask for something else. |
@@ -80,12 +82,12 @@ A number on a public page invites strangers, bots and long calls, so the line ha
 | Calls in total | 40 in 24 hours |
 | Spending | A monthly budget set on the voice platform |
 
-The two call limits are enforced by the server. Each time someone dials in, the voice platform asks the server whether to let the call through, and the server can answer "reject" before the AI starts. The server remembers callers only as a scrambled code (a keyed hash) and forgets them after 24 hours, so no phone number is stored. For the first hour of a call it also links the call's ID to that code, so a caller who rings back can move their visit; a retry of the same call counts once.
+The two call limits are enforced by the server. Each time someone dials in, the voice platform asks the server whether to let the call through, and the server can answer "reject" before the AI starts. The server remembers callers only as a scrambled code (a keyed hash) and forgets them after 24 hours, so no phone number is stored. For the first hour of a call it also links the call's ID to that code, so a caller who rings back can move or cancel their visit, or ask who they are; a retry of the same call counts once.
 
 ## What it does not do
 
 - It does not send a text or an email, and it does not call anyone back.
-- It can reschedule a visit you booked, from the same phone number. It does not cancel.
+- It can reschedule or cancel a visit you booked, from the same phone number, and say who you are and what you are booked for. It uses only your first name, never your last name, address or phone number. It changes nothing booked another way, and not a visit that is about to start.
 - It does not take payment or quote a price other than the two above.
 - It books into a Jobber test account, not a real company's calendar.
 
