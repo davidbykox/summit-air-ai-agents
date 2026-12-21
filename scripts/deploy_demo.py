@@ -27,6 +27,7 @@ VOICE = "voice.md.j2"
 LLM_OWN = {"llm_id", "version", "last_modification_timestamp", "is_published"}
 AGENT_OWN = {"agent_id", "version", "last_modification_timestamp", "is_published", "response_engine"}
 DEFAULT_AREA_CODE = 212
+AGENT_PAGE = 1000
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,23 @@ def area_code(number: str) -> int:
     return int(match.group(1)) if match else DEFAULT_AREA_CODE
 
 
+def find_agent(retell: httpx.Client, name: str) -> dict | None:
+    """The voice agent with this name, or None. Retell's paged agent list (POST /v2/list-agents)
+    gives only ids and names, so the caller reads the agent itself for its LLM."""
+    key = None
+    while True:
+        params: dict[str, object] = {"limit": AGENT_PAGE} | ({"pagination_key": key} if key else {})
+        reply = retell.post("/v2/list-agents", params=params, json={})
+        reply.raise_for_status()
+        page = reply.json()
+        for agent in page.get("items", []):
+            if agent.get("agent_name") == name and agent.get("channel", "voice") == "voice":
+                return agent
+        key = page.get("pagination_key")
+        if not page.get("has_more") or not key:
+            return None
+
+
 def deploy(
     slug: str, path: Path, env: Mapping[str, str], retell: httpx.Client, buy_number: bool
 ) -> Deployed:
@@ -79,12 +97,11 @@ def deploy(
         reply.raise_for_status()
         return reply.json()
 
-    agents = retell.get("/list-agents")
-    agents.raise_for_status()
-    found = next((agent for agent in agents.json() if agent.get("agent_name") == name), None)
+    found = find_agent(retell, name)
     if found:
         agent_id = found["agent_id"]
-        send("PATCH", wire("update-retell-llm", found["response_engine"]["llm_id"]), {"general_prompt": prompt})
+        llm_id = get("get-agent", agent_id)["response_engine"]["llm_id"]
+        send("PATCH", wire("update-retell-llm", llm_id), {"general_prompt": prompt})
     else:
         base_agent = get("get-agent", env["RETELL_AGENT_ID"])
         base_llm = get("get-retell-llm", base_agent["response_engine"]["llm_id"])

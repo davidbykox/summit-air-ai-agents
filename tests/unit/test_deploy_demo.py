@@ -46,9 +46,10 @@ ENV = {"RETELL_API_KEY": "key", "RETELL_AGENT_ID": "agent-summit", "RETELL_PHONE
 class FakeRetell:
     """Retell's API as far as the deploy uses it. Keeps every call it gets."""
 
-    def __init__(self, agents: list[dict] | None = None) -> None:
+    def __init__(self, agents: list[dict] | None = None, page: int = 1000) -> None:
         self.calls: list[tuple[str, str, dict | None]] = []
         self.agents = agents or []
+        self.page = page
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -61,8 +62,15 @@ class FakeRetell:
             return httpx.Response(200, json=BASE_LLM)
         if path == "/get-phone-number/+12125550123":
             return httpx.Response(200, json=BASE_NUMBER)
-        if path == "/list-agents":
-            return httpx.Response(200, json=self.agents)
+        if path == "/get-agent/agent-new":
+            return httpx.Response(200, json={**BASE_AGENT, "agent_id": "agent-new", "agent_name": "demo-hudson-heating",
+                                             "response_engine": {"type": "retell-llm", "llm_id": "llm-new"}})
+        if request.method == "POST" and path == "/v2/list-agents":
+            start = int(request.url.params.get("pagination_key", "0"))
+            end = start + self.page
+            more = end < len(self.agents)
+            page = {"items": self.agents[start:end], "has_more": more}
+            return httpx.Response(200, json=page | ({"pagination_key": str(end)} if more else {}))
         if path == "/create-retell-llm":
             return httpx.Response(201, json={**body, "llm_id": "llm-new"})
         if path == "/create-agent":
@@ -113,18 +121,32 @@ def test_a_new_client_gets_its_own_llm_agent_and_a_bought_number(tmp_path: Path)
 
 
 def test_a_second_run_updates_the_prompt_and_buys_nothing(tmp_path: Path) -> None:
-    retell = FakeRetell(agents=[{"agent_id": "agent-new", "agent_name": "demo-hudson-heating",
-                                 "response_engine": {"type": "retell-llm", "llm_id": "llm-new"}}])
+    retell = FakeRetell(agents=[{"agent_id": "agent-new", "agent_name": "demo-hudson-heating", "channel": "voice"}])
     path = client_file(tmp_path, demo_number="+12125550999")
 
     done = deploy("hudson-heating", path, ENV, retell.client(), buy_number=False)
 
     assert done == Deployed(agent_id="agent-new", number="+12125550999", created=False)
-    writes = [(method, path) for method, path, _ in retell.calls if method != "GET"]
+    writes = [(method, path) for method, path, _ in retell.calls if method != "GET" and "list" not in path]
     assert writes == [
         ("PATCH", "/update-retell-llm/llm-new"),
         ("PATCH", "/update-phone-number/+12125550999"),
     ]
+
+
+def test_the_agent_is_found_on_a_later_page_of_retells_list(tmp_path: Path) -> None:
+    others = [{"agent_id": f"agent-{n}", "agent_name": f"other-{n}", "channel": "voice"} for n in range(3)]
+    chat_twin = {"agent_id": "agent-chat", "agent_name": "demo-hudson-heating", "channel": "chat"}
+    mine = {"agent_id": "agent-new", "agent_name": "demo-hudson-heating", "channel": "voice"}
+    retell = FakeRetell(agents=[*others, chat_twin, mine], page=2)
+    path = client_file(tmp_path, demo_number="+12125550999")
+
+    done = deploy("hudson-heating", path, ENV, retell.client(), buy_number=False)
+
+    assert done.agent_id == "agent-new" and not done.created
+    lists = [call for call in retell.calls if call[1] == "/v2/list-agents"]
+    assert len(lists) == 3
+    assert all(method != "GET" or "list" not in path for method, path, _ in retell.calls)
 
 
 def test_a_client_with_no_number_stops_unless_asked_to_buy_one(tmp_path: Path) -> None:
