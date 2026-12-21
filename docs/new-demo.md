@@ -19,13 +19,17 @@ Use a lowercase slug with hyphens, such as `hudson-heating`. Summit Air itself i
    - Never fill in a fact the pages do not state. A fact you cannot find stays at Summit Air's value, with a comment.
 4. **Check the file.** `uv run python -m booking_core.settings clients/<slug>.yaml` prints `ok`, or names the first problem and exits with 1.
 5. **Build the prompt.** `make prompt AGENT=voice CLIENT=<slug>` prints it. Read it once: the client's name should appear and "Summit" should not.
-6. **Open a pull request** titled `demo: <slug>`. CI runs the whole test suite; a client file the roster refuses (a duplicate number, a bad slug) fails there too.
-7. **After it is merged, deploy it.** `gh workflow run deploy-demo.yml -f slug=<slug> -f buy_number=true`. The workflow creates the Retell agent and number, writes the number into the file, and deploys the server. A rerun without `buy_number` only refreshes the prompt.
+6. **Open a pull request** titled `demo: <slug>`. CI will fail until the file has a `demo_number`: the server refuses a client file without one, so do not merge yet.
+7. **Buy the number on the branch.** `gh workflow run deploy-demo.yml --ref demo/<slug-branch> -f slug=<slug> -f buy_number=true`. The workflow creates the Retell agent and number, commits the number to that branch, and deploys the server. Then CI passes and the pull request can merge. A rerun without `buy_number` only refreshes the prompt.
 8. **Test it by phone.** Call the number, ask for a repair in one of the client's ZIP codes, and check that the agent says the client's name and offers times inside its hours.
 
 ## How a call finds its client
 
 Retell asks the server about each call before the agent starts. The reply to that request includes the number that was dialled, and the server keeps which client it belongs to for an hour. Every booking tool call carries the call's id, so each one is answered with that client's ZIP codes, hours and visit rules. A call the server did not see ring is answered as Summit Air.
+
+## The dispatch board
+
+There is one public board, Summit Air's. A visit booked through any client's line appears on it, drawn on Summit Air's hours. Demos do not get their own board. A visit outside Summit Air's hours still draws, on top of the grey. The grid only shows 8am to 6pm, so keep a client's `hours` inside that window or its visits will not show.
 
 ## Taking a demo down
 
